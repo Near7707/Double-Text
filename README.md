@@ -7,12 +7,12 @@ Messenger-style chat for SillyTavern. Send several short messages in a row, and 
 ## What it does
 
 - **Messenger mode**: one button next to the menu button turns your chat into message bubbles. Each chat remembers whether it was on. Turn it off and the normal chat is back.
-- **Messenger look**: while it is on, the chat area uses its own plain colors (auto, light or dark), plain font, and no theme lines, so it looks like a messaging app whatever theme you use. Messages are laid out the same way in every theme: the avatar sits beside the bubbles, and theme decorations on messages (header bars, stickers, divider lines, text glow) are hidden while it is on. Avatar size and shape stay as your theme has them.
+- **Messenger look**: while it is on, the chat area uses its own plain colors (auto, light or dark), plain font, and no theme lines, so it looks like a messaging app whatever theme you use. Messages are laid out the same way in every theme: the avatar and name sit above the bubbles (or beside them, a setting), the last bubble of a run gets a small tail, and theme decorations on messages (header bars, stickers, divider lines, text glow) are hidden while it is on. Avatar size and shape stay as your theme has them.
 - **Send in a row**: send messages as usual. The AI waits instead of replying to each one.
 - **One reply, many bubbles**: when you go quiet for a few seconds (or tap **Reply now**), the AI is called once. Its reply is split by blank lines into bubbles that arrive one by one with a typing indicator. Tap the chat to show them all at once.
 - **Read receipts**: your bubbles show a small "1" until the AI starts replying.
 - **Messages during a reply**: while the AI is replying, press the extra send button (or Enter on PC). The message waits as a dashed bubble and is sent when the reply is done.
-- **Tidy view**: your avatar and name show on the right (can be turned off), a run of messages shows the avatar and name once with the avatar beside the whole run, and info blocks (status panels, small-text boxes) fold into one "📋 Info" line. Tap a bubble to show that message's buttons, extension icons and thinking box.
+- **Tidy view**: your avatar and name show on the right (can be turned off), a run of messages shows the avatar and name once, and info blocks (status panels, small-text boxes) fold into one "📋 Info" line. Windows that other extensions draw inside a message (ones you can tap) stay as they are. Tap a bubble to show that message's buttons, extension icons and thinking box.
 - **Optional messenger preset**: you don't need a special preset. If you have one, messenger mode can switch to it (or to a connection profile) and switch back when turned off.
 - **Situation**: *As is* keeps the current scene (talking face to face is fine), *Texting* tells the AI you are messaging each other.
 - **Their replies**: 💬 Talk only, or 🎭 Talk + short actions. Actions show in gray on the side of whoever did them.
@@ -41,7 +41,10 @@ https://github.com/Near7707/Double-Text
 | Situation | As is / Texting |
 | Their replies | Talk only / Talk + short actions |
 | Messenger colors | Auto / Light / Dark |
+| Avatar | Above bubbles (default): avatar and name on one line, bubbles below with more room. Beside bubbles: the avatar next to the run of bubbles. |
 | Show my avatar and name | On by default, on the right, once per run of messages |
+| Bubble tails | On by default. A small tail on the last bubble of a run. |
+| 💬 button | Next to input (default) / Wand menu only. Messenger mode is always in the wand menu too. |
 | Plain chat background | On by default. Turn off to keep your theme's or another extension's background. |
 | Hide the thinking box | On by default. The model's thinking box is hidden in messenger mode; tap a bubble to see it. Nothing is deleted. |
 | Swipe arrows | Tidy (default): hide "1/1" when there is only one reply. Fold: show the arrows when you tap a bubble. As is: SillyTavern's own look. Finger swipes on phones work in every mode. |
@@ -83,13 +86,13 @@ See [LICENSE](LICENSE).
 ### 할 수 있는 것
 
 - **메신저 모드**: 메뉴 버튼 옆 버튼 하나로 채팅이 말풍선 화면으로 바뀌어요. 방마다 켜 둔 걸 기억하고, 끄면 원래 화면으로 돌아와요.
-- **메신저 화면**: 켜 있는 동안 채팅 영역은 테마와 상관없이 확장의 색(자동/밝게/어둡게), 기본 고딕 글꼴, 선 없는 화면으로 바뀌어요. 어떤 테마든 메시지 배치는 같아요: 프사는 말풍선 옆에 붙고, 메시지에 붙은 테마 장식(머리 띠, 스티커, 밑줄, 글자 그림자)은 켜 있는 동안 숨겨요. 프사 크기와 모양은 테마 그대로예요.
+- **메신저 화면**: 켜 있는 동안 채팅 영역은 테마와 상관없이 확장의 색(자동/밝게/어둡게), 기본 고딕 글꼴, 선 없는 화면으로 바뀌어요. 어떤 테마든 메시지 배치는 같아요: 프사와 이름은 말풍선 위에 있고(설정에서 옆으로 바꿀 수 있어요), 묶음의 마지막 말풍선에는 작은 꼬리가 붙고, 메시지에 붙은 테마 장식(머리 띠, 스티커, 밑줄, 글자 그림자)은 켜 있는 동안 숨겨요. 프사 크기와 모양은 테마 그대로예요.
 - **상황**: "그대로"는 지금 장면을 이어가고(마주 보고 대화해도 돼요), "문자로 대화"는 메신저로 주고받는 상황이라고 AI에게 알려요.
 - **연달아 보내기**: 평소처럼 보내면 돼요. AI는 메시지마다 답하지 않고 기다려요.
 - **한 번 생성, 여러 말풍선**: 몇 초 동안 조용하면(또는 **지금 답 받기**를 누르면) AI를 한 번만 불러요. 답은 빈 줄 기준으로 나뉘어 "입력 중" 표시와 함께 하나씩 도착해요. 채팅을 누르면 한꺼번에 보여요.
 - **읽음 "1"**: AI가 답을 쓰기 시작할 때까지 내 말풍선에 작은 "1"이 붙어요.
 - **답장 중에 보내기**: AI가 답하는 동안에는 추가로 생기는 보내기 버튼(PC는 Enter)으로 보내요. 점선 말풍선으로 기다렸다가 답이 끝나면 보내져요.
-- **깔끔한 화면**: 내 프사와 이름은 오른쪽에 보여요(끌 수 있어요). 연달아 온 메시지는 프사와 이름을 한 번만 보여 주고, 프사는 그 묶음 옆에 붙어 있어요. 인포블럭(상태창, 작은 글씨 상자)은 "📋 정보" 한 줄로 접혀요. 말풍선을 누르면 그 메시지의 버튼, 확장 아이콘, 생각 칸이 나와요(생각 칸 숨기기는 끌 수 있어요). 스와이프 화살표는 정리(기본, 답이 하나면 "1/1" 숨김)·접기(말풍선을 누르면 나옴)·그대로 중에 고를 수 있어요.
+- **깔끔한 화면**: 내 프사와 이름은 오른쪽에 보여요(끌 수 있어요). 연달아 온 메시지는 프사와 이름을 한 번만 보여 줘요. 인포블럭(상태창, 작은 글씨 상자)은 "📋 정보" 한 줄로 접혀요. 다른 확장이 메시지 안에 그린 누르는 창은 접지 않고 그대로 보여요. 말풍선을 누르면 그 메시지의 버튼, 확장 아이콘, 생각 칸이 나와요(생각 칸 숨기기는 끌 수 있어요). 스와이프 화살표는 정리(기본, 답이 하나면 "1/1" 숨김)·접기(말풍선을 누르면 나옴)·그대로 중에 고를 수 있어요.
 - **메신저 프리셋은 선택**: 따로 만들 필요 없어요. 있으면 켤 때 그 프리셋(또는 연결 프로필)으로 바꾸고, 끌 때 원래대로 돌려놔요.
 - **상대 답장**: 💬 말만 / 🎭 말 + 짧은 행동. 행동은 그 사람 말풍선 쪽에 회색 글씨로 보여요.
 

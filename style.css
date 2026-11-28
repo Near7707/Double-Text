@@ -144,7 +144,8 @@ body.dt-on #chat .mes .dt-bubble {
 body.dt-on #chat .mes[is_user="true"] .dt-bubble {
     color: var(--dt-user-fg) !important;
 }
-body.dt-on #chat .mes .dt-bubble * {
+/* text inside a bubble takes the bubble's color, except windows other extensions draw there (they keep theirs) */
+body.dt-on #chat .mes .dt-bubble :not(:is(.sblink-qblock, [role="button"], [role="dialog"], [tabindex])):not(:is(.sblink-qblock, [role="button"], [role="dialog"], [tabindex]) *) {
     color: inherit !important;
 }
 body.dt-on #chat .mes .mes_text {
@@ -308,6 +309,65 @@ body.dt-on #chat#chat .mes * {
     text-shadow: none !important;
 }
 
+/* ---------- avatar above the bubbles (setting, default) ----------
+   The avatar and the name share one line; the bubbles go below it and can use the whole row.
+   The name row (.ch_name) stays only for the buttons when a bubble is tapped. */
+#chat .dt-avname {
+    display: none;
+}
+body.dt-on.dt-av-above #chat#chat .mes {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 4px !important;
+}
+body.dt-on.dt-lay-bubbles.dt-av-above #chat#chat .mes[is_user="true"] {
+    flex-direction: column !important;
+    align-items: flex-end !important;
+}
+body.dt-on.dt-av-above #chat#chat .mes .mes_block {
+    flex: 0 0 auto !important;
+    width: 100% !important;
+}
+body.dt-on.dt-av-above #chat#chat .mes .mesAvatarWrapper {
+    flex-direction: row !important;
+    align-items: flex-end !important;
+    gap: 6px !important;
+    max-width: 100% !important;
+}
+body.dt-on.dt-av-above #chat#chat .mes[is_user="true"] .mesAvatarWrapper {
+    flex-direction: row-reverse !important;
+}
+body.dt-on.dt-av-above #chat#chat .mes.dt-cont .mesAvatarWrapper {
+    display: none !important;
+}
+/* "hide chat avatars" in SillyTavern: the name line stays, the picture goes */
+body.dt-on.dt-av-above.hideChatAvatars #chat#chat .mes[is_user="false"]:not(.dt-cont) .mesAvatarWrapper,
+body.dt-on.dt-av-above.dt-myav.hideChatAvatars #chat#chat .mes[is_user="true"]:not(.dt-cont) .mesAvatarWrapper {
+    display: flex !important;
+}
+body.dt-on.dt-av-above.hideChatAvatars #chat#chat .mes .mesAvatarWrapper .avatar {
+    display: none !important;
+}
+body.dt-on.dt-av-above #chat#chat .mes .dt-avname {
+    display: block;
+    min-width: 0;
+    max-width: 60vw;
+    padding-bottom: 2px;
+    font-family: var(--dt-font);
+    font-size: var(--dt-name-size);
+    font-weight: 500;
+    color: var(--dt-dim) !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+body.dt-on.dt-av-above #chat#chat .mes:not(.dt-tools-open):not(:has(.edit_textarea)) .ch_name {
+    display: none !important;
+}
+body.dt-on.dt-av-above #chat#chat .mes[is_user] .mes_block .ch_name .name_text {
+    display: none !important;
+}
+
 body.dt-on .dt-wrap {
     display: flex;
     flex-direction: column;
@@ -347,6 +407,38 @@ body.dt-on .mes[is_user="true"] .dt-wrap {
     background: var(--dt-user-bg);
     border-color: transparent;
     color: var(--dt-user-fg);
+}
+/* tail on the last bubble of a run from the same sender (setting) */
+/* SillyTavern clips the bubble column, so leave room at the sides for the tail */
+body.dt-tail.dt-on .dt-wrap {
+    box-sizing: border-box;
+    padding-left: 8px;
+    padding-right: 8px;
+}
+body.dt-tail #chat .mes:not(:has(+ .mes.dt-cont)) .dt-row:has(> .dt-bubble):not(:has(~ .dt-row > .dt-bubble)) > .dt-bubble {
+    position: relative;
+    border-bottom-left-radius: 4px;
+}
+body.dt-tail #chat .mes[is_user="true"]:not(:has(+ .mes.dt-cont)) .dt-row:has(> .dt-bubble):not(:has(~ .dt-row > .dt-bubble)) > .dt-bubble {
+    border-bottom-left-radius: var(--dt-bubble-radius);
+    border-bottom-right-radius: 4px;
+}
+body.dt-tail #chat .mes:not(:has(+ .mes.dt-cont)) .dt-row:has(> .dt-bubble):not(:has(~ .dt-row > .dt-bubble)) > .dt-bubble::after {
+    content: "";
+    position: absolute;
+    bottom: -1px;
+    left: -7px;
+    width: 14px;
+    height: 16px;
+    background: var(--dt-ai-bg);
+    clip-path: path('M7 0 C7 9 5 13 0 16 L14 16 L14 0 Z');
+    pointer-events: none;
+}
+body.dt-tail #chat .mes[is_user="true"]:not(:has(+ .mes.dt-cont)) .dt-row:has(> .dt-bubble):not(:has(~ .dt-row > .dt-bubble)) > .dt-bubble::after {
+    left: auto;
+    right: -7px;
+    background: var(--dt-user-bg);
+    clip-path: path('M7 0 C7 9 9 13 14 16 L0 16 L0 0 Z');
 }
 .mes[is_user="true"] .dt-bubble em,
 .mes[is_user="true"] .dt-bubble i,

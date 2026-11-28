@@ -3,7 +3,7 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.6';
+const VERSION = '0.1.7';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
 const SETTINGS_VERSION = 3;
@@ -32,6 +32,8 @@ const DEFAULTS = {
     askNoInfo: false,
     situation: 'keep',
     showMyAvatar: true,
+    avatarSpot: 'above',
+    tail: true,
     scheme: 'auto',
     plainBg: true,
     hideThinking: true,
@@ -330,10 +332,15 @@ function applyLook() {
     b.toggle('dt-nothink', state.on && !!s.hideThinking);
     b.toggle('dt-swipe-tidy', state.on && s.swipeShow === 'tidy');
     b.toggle('dt-swipe-fold', state.on && s.swipeShow === 'fold');
-    // Hooks for later styles: the current one is the basic skin, bubble layout, avatar at the top of a run.
+    b.toggle('dt-tail', state.on && !!s.tail);
+    // Hooks for later styles: the current one is the basic skin and the bubble layout.
     for (const c of LOOK_CLASSES) b.toggle(c, state.on);
+    // Avatar above the bubbles (name beside it), or beside the bubbles at the top of a run.
+    const above = s.avatarSpot !== 'side';
+    b.toggle('dt-av-above', state.on && above);
+    b.toggle('dt-av-top', state.on && !above);
 }
-const LOOK_CLASSES = ['dt-skin-basic', 'dt-lay-bubbles', 'dt-av-top'];
+const LOOK_CLASSES = ['dt-skin-basic', 'dt-lay-bubbles'];
 
 // ---------- reply timer ----------
 function clearTimer() {
@@ -594,8 +601,12 @@ function isUnknownTag(n) {
     if (n instanceof HTMLUnknownElement) return true;
     return n.tagName.includes('-') && !customElements.get(n.tagName.toLowerCase());
 }
+// Windows other extensions draw inside a message (a quest window you can tap, for example) are content,
+// not an info block, even though they are boxes.
+const WIDGET_SEL = '.sblink-qblock, [role="button"], [role="dialog"], [tabindex]';
 function isInfoNode(n, depth = 0) {
     if (n.nodeType !== 1) return false;
+    if (n.matches(WIDGET_SEL)) return false;
     if (isUnknownTag(n) || INFO_TAGS.has(n.tagName)) return true;
     if (depth === 0 && n.tagName === 'P') {
         const kids = [...n.childNodes].filter(k => !isBlankNode(k));
@@ -630,6 +641,7 @@ function decorate(mesEl, force = false) {
         const msg = ctx().chat?.[id];
         const text = mesEl.querySelector('.mes_text');
         if (!msg || !text || msg.is_system || shouldSkip(mesEl)) return;
+        setAvatarName(mesEl, msg);
         const split = !!(msg.is_user || msg.extra?.[MODULE]);
         const actions = msg.is_user || (split && settings().style === 'action');
         const sig = `${split ? 's' : 'w'}${actions ? 'a' : 'n'}${msg.is_user ? 'u' : 'c'}`;
@@ -701,8 +713,18 @@ function unwrap(text) {
     }
     wrap.remove();
 }
+// With the avatar above the bubbles the name sits beside the avatar (the name row stays for the buttons).
+function setAvatarName(mesEl, msg) {
+    const box = mesEl.querySelector('.mesAvatarWrapper');
+    if (!box) return;
+    let el = box.querySelector(':scope > .dt-avname');
+    if (!el) { el = h('span', { class: 'dt-avname' }); box.append(el); }
+    const name = String(msg.name || '');
+    if (el.textContent !== name) el.textContent = name;
+}
 function unwrapAll() {
     document.querySelectorAll('#chat .mes_text').forEach(unwrap);
+    document.querySelectorAll('#chat .dt-avname').forEach(el => el.remove());
     document.querySelectorAll('#chat .mes.dt-unread, #chat .mes.dt-cont, #chat .mes.dt-tools-open')
         .forEach(el => el.classList.remove('dt-unread', 'dt-cont', 'dt-tools-open'));
 }
@@ -740,7 +762,7 @@ function fixHangingAvatars() {
             el.style.removeProperty('margin-bottom');
             el.removeAttribute('data-dt-hang');
         });
-        if (!state.on) return;
+        if (!state.on || !document.body.classList.contains('dt-av-top')) return;
         for (const start of document.querySelectorAll('#chat .mes:not(.dt-cont)')) {
             let end = start;
             while (end.nextElementSibling?.matches('.mes.dt-cont')) end = end.nextElementSibling;
@@ -1024,7 +1046,7 @@ function setSetting(key, val) {
     save();
     if (key === 'style') { applyPrompt(); scanChat(true); }
     if (key === 'askNoInfo' || key === 'situation') applyPrompt();
-    if (['scheme', 'showMyAvatar', 'plainBg', 'hideThinking', 'swipeShow'].includes(key)) { applyLook(); scanChat(true); }
+    if (['scheme', 'showMyAvatar', 'plainBg', 'hideThinking', 'swipeShow', 'avatarSpot', 'tail'].includes(key)) { applyLook(); scanChat(true); }
     if (key === 'replyMode' && val === 'manual') clearTimer();
     if (key === 'toggleSpot') ensureToggle();
     renderAll();
@@ -1074,7 +1096,9 @@ function buildModalBody() {
         section(t('styleName'), t('styleDesc'), seg('style', [['talk', t('styleTalk')], ['action', t('styleAction')]])),
         section(t('timingName'), t('waitDesc'), seg('replyMode', [['auto', t('timingAuto')], ['manual', t('timingManual')]]), waitRow),
         section(t('schemeName'), null, seg('scheme', [['auto', t('schemeAuto')], ['light', t('schemeLight')], ['dark', t('schemeDark')]])),
+        section(t('avatarSpotName'), null, seg('avatarSpot', [['above', t('avatarAbove')], ['side', t('avatarSide')]])),
         section(t('myAvatarName'), null, seg('showMyAvatar', [[true, t('on')], [false, t('off')]])),
+        section(t('tailName'), null, seg('tail', [[true, t('on')], [false, t('off')]])),
         section(t('plainBgName'), t('plainBgDesc'), seg('plainBg', [[true, t('on')], [false, t('off')]])),
         section(t('hideThinkingName'), t('hideThinkingDesc'), seg('hideThinking', [[true, t('on')], [false, t('off')]])),
         section(t('swipeName'), t('swipeDesc'), seg('swipeShow', [['tidy', t('swipeTidy')], ['fold', t('swipeFold')], ['keep', t('swipeKeep')]])),
@@ -1166,7 +1190,9 @@ function buildPanel() {
         row(t('styleName'), select('style', [['talk', t('styleTalk')], ['action', t('styleAction')]])),
         h('small', { class: 'dt-pdesc', text: t('styleDesc') }),
         row(t('schemeName'), select('scheme', [['auto', t('schemeAuto')], ['light', t('schemeLight')], ['dark', t('schemeDark')]])),
+        row(t('avatarSpotName'), select('avatarSpot', [['above', t('avatarAbove')], ['side', t('avatarSide')]])),
         boolBox('showMyAvatar', t('myAvatarName')),
+        boolBox('tail', t('tailName')),
         boolBox('plainBg', t('plainBgName')),
         h('small', { class: 'dt-pdesc', text: t('plainBgDesc') }),
         boolBox('hideThinking', t('hideThinkingName')),
