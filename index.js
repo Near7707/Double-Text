@@ -3,15 +3,17 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.0';
+const VERSION = '0.1.1';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
-const SETTINGS_VERSION = 1;
+const SETTINGS_VERSION = 2;
 
 const DEFAULT_PROMPTS = {
     talk: '[Messenger chat: {{char}} and {{user}} are texting each other on a messaging app right now. Reply as {{char}} with short, natural text messages. Put each message in its own paragraph, separated by a blank line. Usually send 1 to 4 messages. Write only what {{char}} types: no narration, no actions, no descriptions.]',
     action: '[Messenger chat: {{char}} and {{user}} are texting each other on a messaging app right now. Reply as {{char}} with short, natural text messages. Put each message in its own paragraph, separated by a blank line. Usually send 1 to 4 messages. You may add at most one very short action as its own paragraph, wrapped in *asterisks*. No other narration.]',
 };
+
+const NO_INFO_LINE = '[Do not add status blocks, info panels, or any other extra sections. Only the text messages.]';
 
 const DEFAULTS = {
     v: SETTINGS_VERSION,
@@ -20,7 +22,8 @@ const DEFAULTS = {
     waitSec: 8,
     pace: 'normal',
     style: 'talk',
-    switchKind: 'preset',
+    switchKind: 'none',
+    askNoInfo: false,
     preset: '',
     profile: '',
     prompts: { talk: DEFAULT_PROMPTS.talk, action: DEFAULT_PROMPTS.action },
@@ -65,6 +68,8 @@ function settings() {
     if (typeof s.prompts.talk !== 'string') s.prompts.talk = DEFAULT_PROMPTS.talk;
     if (typeof s.prompts.action !== 'string') s.prompts.action = DEFAULT_PROMPTS.action;
     s.waitSec = Math.min(30, Math.max(3, Number(s.waitSec) || 8));
+    // v1 -> v2: preset switching became optional; an unfinished choice falls back to "no change".
+    if ((s.v ?? 1) < 2 && s.switchKind === 'preset' && !s.preset) s.switchKind = 'none';
     s.v = SETTINGS_VERSION;
     return s;
 }
@@ -126,7 +131,8 @@ function inputEvent(el) { el.dispatchEvent(new Event('input', { bubbles: true })
 function applyPrompt() {
     const c = ctx();
     const s = settings();
-    const text = state.on ? (s.style === 'action' ? s.prompts.action : s.prompts.talk) : '';
+    let text = state.on ? (s.style === 'action' ? s.prompts.action : s.prompts.talk) : '';
+    if (text && s.askNoInfo) text += `\n${NO_INFO_LINE}`;
     try { c.setExtensionPrompt(PROMPT_KEY, text, 1, 0, false, 0); } catch (e) { console.error('[Double Text] prompt', e); }
 }
 
@@ -496,6 +502,23 @@ function isBlankNode(n) {
     if (n.nodeType === 3) return !n.textContent.trim();
     return n.nodeType === 1 && n.tagName === 'BR';
 }
+// Info blocks: SillyTavern strips unknown tags like <Scene_Info> but keeps what is inside,
+// so we look for parts made only of "box" elements (small text, panels, tables, folded details).
+const INFO_TAGS = new Set(['SMALL', 'DETAILS', 'DIV', 'TABLE', 'SECTION', 'ASIDE', 'FIELDSET']);
+function isUnknownTag(n) {
+    if (n.nodeType !== 1) return false;
+    if (n instanceof HTMLUnknownElement) return true;
+    return n.tagName.includes('-') && !customElements.get(n.tagName.toLowerCase());
+}
+function isInfoNode(n, depth = 0) {
+    if (n.nodeType !== 1) return false;
+    if (isUnknownTag(n) || INFO_TAGS.has(n.tagName)) return true;
+    if (depth === 0 && n.tagName === 'P') {
+        const kids = [...n.childNodes].filter(k => !isBlankNode(k));
+        return kids.length > 0 && kids.every(k => isInfoNode(k, 1));
+    }
+    return false;
+}
 function isActionGroup(nodes) {
     if (nodes.length !== 1 || nodes[0].nodeType !== 1 || nodes[0].tagName !== 'P') return false;
     const kids = [...nodes[0].childNodes].filter(n => !isBlankNode(n));
@@ -547,14 +570,28 @@ function decorate(mesEl, force = false) {
         if (!useful.length) return;
 
         const wrap = h('div', { class: 'dt-wrap', 'data-sig': sig });
-        const rows = useful.map((g) => {
+        const rows = [];
+        let infoBody = null;
+        for (const g of useful) {
+            const info = split && g.some(n => !isBlankNode(n)) && g.every(n => isBlankNode(n) || isInfoNode(n));
+            if (info) {
+                // Neighbouring info blocks share one folded line.
+                if (!infoBody) {
+                    infoBody = h('div', { class: 'dt-info-body' });
+                    const toggle = h('button', { class: 'dt-info-toggle', type: 'button', 'aria-expanded': 'false' }, t('infoLabel'));
+                    rows.push(h('div', { class: 'dt-row dt-row-info' }, h('div', { class: 'dt-info' }, toggle, infoBody)));
+                }
+                for (const n of g) infoBody.append(n);
+                continue;
+            }
+            infoBody = null;
             const action = actions && isActionGroup(g);
             const bubble = h('div', { class: action ? 'dt-action' : 'dt-bubble' });
             for (const n of g) bubble.append(n);
-            return h('div', { class: `dt-row${action ? ' dt-row-action' : ''}` }, bubble);
-        });
+            rows.push(h('div', { class: `dt-row${action ? ' dt-row-action' : ''}` }, bubble));
+        }
         const time = formatTime(msg);
-        const lastBubbleRow = [...rows].reverse().find(r => !r.classList.contains('dt-row-action'));
+        const lastBubbleRow = [...rows].reverse().find(r => !r.classList.contains('dt-row-action') && !r.classList.contains('dt-row-info'));
         if (time && lastBubbleRow) lastBubbleRow.append(h('span', { class: 'dt-time', text: time }));
         wrap.append(...rows);
         // Blank leftovers (whitespace between paragraphs) are dropped from view but kept inside the wrap.
@@ -572,7 +609,7 @@ function unwrap(text) {
     if (!wrap) return;
     for (const child of [...wrap.childNodes]) {
         if (child.nodeType === 1 && child.classList.contains('dt-row')) {
-            const b = child.querySelector(':scope > .dt-bubble, :scope > .dt-action');
+            const b = child.querySelector(':scope > .dt-bubble, :scope > .dt-action, :scope > .dt-info > .dt-info-body');
             if (b) while (b.firstChild) text.insertBefore(b.firstChild, wrap);
         } else if (!(child.nodeType === 1 && child.classList.contains('dt-typing-row'))) {
             text.insertBefore(child, wrap);
@@ -582,11 +619,45 @@ function unwrap(text) {
 }
 function unwrapAll() {
     document.querySelectorAll('#chat .mes_text').forEach(unwrap);
-    document.querySelectorAll('#chat .mes.dt-unread').forEach(el => el.classList.remove('dt-unread'));
+    document.querySelectorAll('#chat .mes.dt-unread, #chat .mes.dt-cont, #chat .mes.dt-tools-open')
+        .forEach(el => el.classList.remove('dt-unread', 'dt-cont', 'dt-tools-open'));
 }
 function scanChat(force = false) {
     if (!state.on) return;
     document.querySelectorAll('#chat .mes').forEach(el => decorate(el, force));
+    refreshRuns();
+}
+// Messages that follow one from the same sender hide their avatar and name, like a messenger.
+function refreshRuns() {
+    let prev = null;
+    document.querySelectorAll('#chat .mes').forEach((el) => {
+        const sys = el.getAttribute('is_system') === 'true';
+        const key = sys ? null : `${el.getAttribute('is_user')}|${el.getAttribute('ch_name') || ''}`;
+        el.classList.toggle('dt-cont', !!key && key === prev);
+        prev = key;
+    });
+}
+function onChatClick(e) {
+    if (state.reveal) finishReveal();
+    if (!state.on) return;
+    const target = /** @type {HTMLElement} */ (e.target);
+    const infoBtn = target.closest?.('.dt-info-toggle');
+    if (infoBtn) {
+        const box = infoBtn.closest('.dt-info');
+        const open = !box.classList.contains('dt-open');
+        box.classList.toggle('dt-open', open);
+        infoBtn.setAttribute('aria-expanded', String(open));
+        return;
+    }
+    // Tap a bubble to show or hide that message's buttons and extension icons.
+    const row = target.closest?.('.dt-row');
+    if (!row || target.closest('a, button, input, textarea, select, summary, .dt-info')) return;
+    if (String(window.getSelection?.() || '').length) return;
+    const mes = row.closest('.mes');
+    if (!mes) return;
+    const open = !mes.classList.contains('dt-tools-open');
+    document.querySelectorAll('#chat .mes.dt-tools-open').forEach(el => el.classList.remove('dt-tools-open'));
+    mes.classList.toggle('dt-tools-open', open);
 }
 function queueScan() {
     if (state.scanQueued || !state.on || document.body.classList.contains('dt-gen')) return;
@@ -645,7 +716,8 @@ function stepReveal() {
     const rows = rowsOf(mesEl);
     if (r.shown >= rows.length) { finishReveal(); return; }
     const p = PACE_MS[settings().pace] || PACE_MS.normal;
-    const len = (rows[r.shown]?.textContent || '').length;
+    const next = rows[r.shown];
+    const len = next?.classList.contains('dt-row-info') ? 0 : (next?.textContent || '').length;
     const delay = Math.min(p.max, p.base + len * p.per);
     state.revealTimer = setTimeout(() => { r.shown += 1; stepReveal(); }, delay);
 }
@@ -801,6 +873,7 @@ function setSetting(key, val) {
     s[key] = val;
     save();
     if (key === 'style') { applyPrompt(); scanChat(true); }
+    if (key === 'askNoInfo') applyPrompt();
     if (key === 'replyMode' && val === 'manual') clearTimer();
     renderAll();
 }
@@ -847,6 +920,7 @@ function buildModalBody() {
         modeRow,
         section(t('styleName'), t('styleDesc'), seg('style', [['talk', t('styleTalk')], ['action', t('styleAction')]])),
         section(t('timingName'), t('waitDesc'), seg('replyMode', [['auto', t('timingAuto')], ['manual', t('timingManual')]]), waitRow),
+        section(t('askNoInfoName'), t('askNoInfoDesc'), seg('askNoInfo', [[false, t('off')], [true, t('on')]])),
         section(t('switchName'), switchDesc(), seg('switchKind', [['none', t('switchNone')], ['preset', t('switchPreset')], ['profile', t('switchProfile')]]), target),
         h('div', { class: 'dt-sec dt-sec-row' },
             h('button', { class: 'dt-btn dt-wide', type: 'button', onclick: editPrompt }, t('editPrompt')),
@@ -913,6 +987,12 @@ function buildPanel() {
         reset.addEventListener('click', () => { s.prompts[key] = DEFAULT_PROMPTS[key]; ta.value = DEFAULT_PROMPTS[key]; save(); applyPrompt(); });
         return h('div', { class: 'dt-pblock' }, h('label', { text: label }), ta, reset);
     };
+    const noInfoBox = () => {
+        const cb = h('input', { type: 'checkbox' });
+        cb.checked = !!s.askNoInfo;
+        cb.addEventListener('change', () => setSetting('askNoInfo', cb.checked));
+        return h('label', { class: 'checkbox_label' }, cb, h('span', { text: t('askNoInfoName') }));
+    };
     const target = s.switchKind === 'none' ? null : row(t(s.switchKind === 'preset' ? 'presetSelect' : 'profileSelect'), targetSelect(s.switchKind, 'text_pole'));
     root.replaceChildren(
         h('label', { class: 'checkbox_label' }, mode, h('span', { text: t('modeName') })),
@@ -921,6 +1001,8 @@ function buildPanel() {
         row(t('timingName'), select('replyMode', [['auto', t('timingAuto')], ['manual', t('timingManual')]])),
         row(`${t('waitName')} (${t('secUnit', { n: '' }).trim() || 's'})`, wait),
         row(t('paceName'), select('pace', [['slow', t('paceSlow')], ['normal', t('paceNormal')], ['fast', t('paceFast')]])),
+        noInfoBox(),
+        h('small', { class: 'dt-pdesc', text: t('askNoInfoDesc') }),
         row(t('switchName'), select('switchKind', [['none', t('switchNone')], ['preset', t('switchPreset')], ['profile', t('switchProfile')]])),
         target,
         h('small', { class: 'dt-pdesc', text: switchDesc() }),
@@ -1011,7 +1093,7 @@ async function init() {
     const chatEl = document.getElementById('chat');
     if (chatEl) {
         new MutationObserver(queueScan).observe(chatEl, { childList: true, subtree: true });
-        chatEl.addEventListener('click', () => { if (state.reveal) finishReveal(); });
+        chatEl.addEventListener('click', onChatClick);
     }
     textarea()?.addEventListener('keydown', onKeyDown, true);
     watchGenerating();

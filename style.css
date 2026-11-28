@@ -43,8 +43,31 @@ body.dt-on #chat .mes .tokenCounterDisplay,
 body.dt-on #chat .mes .mesIDDisplay {
     display: none;
 }
+/* My messages: no avatar. Strong rules because many themes restyle avatars. */
 body.dt-on #chat .mes[is_user="true"] .mesAvatarWrapper {
-    display: none;
+    display: none !important;
+}
+/* Same sender again: keep the avatar's width for alignment, drop its height and the name row. */
+body.dt-on #chat .mes.dt-cont .mesAvatarWrapper {
+    visibility: hidden !important;
+    height: 0 !important;
+    min-height: 0 !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    margin-top: 0 !important;
+    margin-bottom: 0 !important;
+    overflow: hidden !important;
+}
+/* Name row: buttons and extension icons stay folded until the bubble is tapped (or while editing). */
+body.dt-on #chat .mes[is_user="true"]:not(.dt-tools-open):not(:has(.edit_textarea)) .ch_name,
+body.dt-on #chat .mes.dt-cont:not(.dt-tools-open):not(:has(.edit_textarea)) .ch_name {
+    display: none !important;
+}
+body.dt-on #chat .mes:not(.dt-tools-open):not(:has(.edit_textarea)) .ch_name *:not(.name_text):not(:has(.name_text)) {
+    display: none !important;
+}
+body.dt-on #chat .mes.dt-tools-open .mes_buttons {
+    display: flex !important;
 }
 body.dt-on #chat .mes[is_user="true"] .name_text,
 body.dt-on #chat .mes .timestamp {
@@ -52,6 +75,9 @@ body.dt-on #chat .mes .timestamp {
 }
 body.dt-on #chat .mes[is_user="true"] .mes_block {
     align-items: flex-end;
+}
+body.dt-on #chat .mes.dt-cont {
+    padding-top: 0 !important;
 }
 body.dt-on #chat .mes .mes_text {
     padding: 0;
@@ -133,6 +159,47 @@ body.dt-on #chat .mes[is_user="true"]:has(+ .mes[is_user="true"]) .dt-time,
 body.dt-on #chat .mes[is_user="false"]:has(+ .mes[is_user="false"]) .dt-time {
     display: none;
 }
+/* folded info block */
+.dt-row-info {
+    align-self: stretch;
+}
+.dt-info {
+    max-width: min(86%, 36em);
+}
+#chat .dt-info button.dt-info-toggle {
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 999px !important;
+    border: 1px solid var(--dt-ai-border) !important;
+    background: transparent !important;
+    color: var(--dt-dim) !important;
+    font: inherit;
+    font-size: 0.8em;
+    white-space: nowrap;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+#chat .dt-info button.dt-info-toggle::after {
+    content: ' ▸';
+}
+#chat .dt-info.dt-open button.dt-info-toggle::after {
+    content: ' ▾';
+}
+.dt-info-body {
+    display: none;
+    margin-top: 4px;
+    padding: 0.4em 0.8em;
+    border-radius: 0.8em;
+    background: var(--dt-ai-bg);
+    color: var(--dt-fg);
+    font-size: 0.9em;
+}
+.dt-info.dt-open .dt-info-body {
+    display: block;
+}
+.dt-info-body p { margin: 0; }
+.dt-info-body br:first-child { display: none; }
+
 .dt-time {
     flex: none;
     font-size: 0.72em;
