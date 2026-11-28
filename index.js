@@ -3,7 +3,7 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.3';
+const VERSION = '0.1.4';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
 const SETTINGS_VERSION = 3;
@@ -34,6 +34,7 @@ const DEFAULTS = {
     showMyAvatar: true,
     scheme: 'auto',
     plainBg: true,
+    hideThinking: true,
     preset: '',
     profile: '',
     prompts: { talk: DEFAULT_PROMPTS.talk, action: DEFAULT_PROMPTS.action },
@@ -109,6 +110,14 @@ function toast(kind, key, vars) {
 }
 
 // ---------- small helpers ----------
+// Bar icons are inline SVG (some themes replace the icon font, which turned the gear into a box).
+const SVG_CHAT = '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.4A8 8 0 1 1 21 12z"/></svg>';
+const SVG_GEAR = '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
+function svgEl(tag, cls, svg, attrs = {}) {
+    const el = h(tag, { class: cls, ...attrs });
+    el.innerHTML = svg; // fixed markup from this file, no user text
+    return el;
+}
 function h(tag, attrs = {}, ...children) {
     const el = document.createElement(tag);
     for (const [k, v] of Object.entries(attrs)) {
@@ -284,7 +293,7 @@ async function turnOff({ keepQueue = false, keepFlag = false } = {}) {
         state.pendingFire = false;
         finishReveal();
         applyPrompt();
-        document.body.classList.remove('dt-on', 'dt-gen', 'dt-myav', 'dt-plain', 'dt-light', 'dt-dark', ...LOOK_CLASSES);
+        document.body.classList.remove('dt-on', 'dt-gen', 'dt-myav', 'dt-plain', 'dt-nothink', 'dt-light', 'dt-dark', ...LOOK_CLASSES);
         unwrapAll();
         fixHangingAvatars();
         if (!keepQueue) returnQueueToInput();
@@ -316,6 +325,7 @@ function applyLook() {
     b.toggle('dt-light', state.on && !dark);
     b.toggle('dt-myav', state.on && !!s.showMyAvatar);
     b.toggle('dt-plain', state.on && !!s.plainBg);
+    b.toggle('dt-nothink', state.on && !!s.hideThinking);
     // Hooks for later styles: the current one is the basic skin, bubble layout, avatar at the top of a run.
     for (const c of LOOK_CLASSES) b.toggle(c, state.on);
 }
@@ -883,7 +893,7 @@ function renderBar() {
 
     const row = h('div', { class: 'dt-barrow' });
     const generating = isGenerating() && document.body.classList.contains('dt-gen');
-    const icon = h('span', { class: 'dt-icon fa-solid fa-comment-dots', 'aria-hidden': 'true' });
+    const icon = svgEl('span', 'dt-icon', SVG_CHAT, { 'aria-hidden': 'true' });
     let status;
     const btns = [];
     if (generating) {
@@ -898,8 +908,8 @@ function renderBar() {
     } else {
         status = h('span', { class: 'dt-status', text: chipText() });
     }
-    const gear = h('button', { class: 'dt-gear fa-solid fa-gear', type: 'button', 'aria-label': t('quickSettings'), title: t('quickSettings'), onclick: openModal });
-    row.append(icon, status, ...btns, gear);
+    const gear = svgEl('button', 'dt-gear', SVG_GEAR, { type: 'button', 'aria-label': t('quickSettings'), title: t('quickSettings'), onclick: openModal });
+    row.append(h('span', { class: 'dt-pill' }, icon, status), ...btns, gear);
     bar.append(row);
     updateCountdown();
 }
@@ -983,7 +993,7 @@ function setSetting(key, val) {
     save();
     if (key === 'style') { applyPrompt(); scanChat(true); }
     if (key === 'askNoInfo' || key === 'situation') applyPrompt();
-    if (['scheme', 'showMyAvatar', 'plainBg'].includes(key)) { applyLook(); scanChat(true); }
+    if (['scheme', 'showMyAvatar', 'plainBg', 'hideThinking'].includes(key)) { applyLook(); scanChat(true); }
     if (key === 'replyMode' && val === 'manual') clearTimer();
     renderAll();
 }
@@ -1034,6 +1044,7 @@ function buildModalBody() {
         section(t('schemeName'), null, seg('scheme', [['auto', t('schemeAuto')], ['light', t('schemeLight')], ['dark', t('schemeDark')]])),
         section(t('myAvatarName'), null, seg('showMyAvatar', [[true, t('on')], [false, t('off')]])),
         section(t('plainBgName'), t('plainBgDesc'), seg('plainBg', [[true, t('on')], [false, t('off')]])),
+        section(t('hideThinkingName'), t('hideThinkingDesc'), seg('hideThinking', [[true, t('on')], [false, t('off')]])),
         section(t('askNoInfoName'), t('askNoInfoDesc'), seg('askNoInfo', [[false, t('off')], [true, t('on')]])),
         section(t('switchName'), switchDesc(), seg('switchKind', [['none', t('switchNone')], ['preset', t('switchPreset')], ['profile', t('switchProfile')]]), target),
         h('div', { class: 'dt-sec dt-sec-row' },
@@ -1124,6 +1135,8 @@ function buildPanel() {
         boolBox('showMyAvatar', t('myAvatarName')),
         boolBox('plainBg', t('plainBgName')),
         h('small', { class: 'dt-pdesc', text: t('plainBgDesc') }),
+        boolBox('hideThinking', t('hideThinkingName')),
+        h('small', { class: 'dt-pdesc', text: t('hideThinkingDesc') }),
         row(t('timingName'), select('replyMode', [['auto', t('timingAuto')], ['manual', t('timingManual')]])),
         row(`${t('waitName')} (${t('secUnit', { n: '' }).trim() || 's'})`, wait),
         row(t('paceName'), select('pace', [['slow', t('paceSlow')], ['normal', t('paceNormal')], ['fast', t('paceFast')]])),

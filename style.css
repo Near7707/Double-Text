@@ -18,6 +18,7 @@ body {
     --dt-ai-border: #363a42;
     --dt-unread: #e8b04a;
     --dt-bar-bg: #22252b;
+    --dt-pill-bg: #2b2e35;
     --dt-bar-line: #30343c;
     /* shape of the messenger look. A future style (skin) only needs to change these. */
     --dt-font: system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif;
@@ -28,6 +29,18 @@ body {
     --dt-row-pad: 6px 10px 2px;
     --dt-name-size: 0.8em;
     --dt-time-size: 0.72em;
+    --dt-bubble-max: min(78%, 36em);
+}
+/* phones: less empty space at the sides, wider bubbles */
+@media (max-width: 1000px) {
+    body {
+        --dt-row-pad: 6px 6px 2px;
+        --dt-bubble-max: 85%;
+    }
+    body.dt-on #chat#chat {
+        padding-left: 0 !important;
+        padding-right: 0 !important;
+    }
 }
 body.dt-light {
     --dt-bg: #eef0f3;
@@ -37,6 +50,7 @@ body.dt-light {
     --dt-ai-border: #dde0e5;
     --dt-unread: #a8690a;
     --dt-bar-bg: #ffffff;
+    --dt-pill-bg: #e2e6ec;
     --dt-bar-line: #d5d9df;
 }
 
@@ -303,7 +317,7 @@ body.dt-on .mes[is_user="true"] .dt-wrap {
 .mes[is_user="true"] .dt-row > .dt-time { order: 2; }
 
 .dt-bubble {
-    max-width: min(78%, 36em);
+    max-width: var(--dt-bubble-max);
     box-sizing: border-box;
     padding: var(--dt-bubble-pad);
     border-radius: var(--dt-bubble-radius);
@@ -353,6 +367,20 @@ body.dt-on .mes[is_user="true"] .dt-wrap {
 }
 .dt-action * { color: inherit !important; }
 .dt-action p { margin: 0; }
+
+/* thinking box: lined up with the bubbles; hidden unless the bubble is tapped (setting) */
+body.dt-on #chat#chat .mes .mes_reasoning_details {
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+    max-width: var(--dt-bubble-max);
+}
+body.dt-on #chat#chat .mes .mes_reasoning_header {
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+}
+body.dt-on.dt-nothink #chat .mes:not(.dt-tools-open):not(:has(textarea)) .mes_reasoning_details {
+    display: none !important;
+}
 
 /* time only on the last message of a run from the same sender */
 body.dt-on #chat .mes[is_user="true"]:has(+ .mes[is_user="true"]) .dt-time,
@@ -470,7 +498,7 @@ body.dt-on.dt-gen #chat .mes.last_mes[is_user="false"] .mes_block::after {
     display: flex;
     flex-direction: column;
     gap: 4px;
-    padding: 4px 6px;
+    padding: 4px 8px;
     color: var(--dt-fg);
     font-size: 0.88em;
 }
@@ -478,18 +506,30 @@ body.dt-on.dt-gen #chat .mes.last_mes[is_user="false"] .mes_block::after {
     display: flex;
     align-items: center;
     gap: 6px;
-    min-height: 34px;
-    padding: 0 2px 0 8px;
-    border-radius: 10px;
-    background: var(--dt-bar-bg);
+    min-height: 32px;
+    padding: 0 4px;
+}
+/* small pills instead of a full-width box, so the bar does not look like a second input field */
+#dt_bar .dt-pill {
+    flex: 0 1 auto;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 12px 0 10px;
+    box-sizing: border-box;
+    border-radius: 15px;
+    background: var(--dt-pill-bg);
     border: 1px solid var(--dt-bar-line);
+    color: var(--dt-fg);
 }
 #dt_bar .dt-icon {
     flex: none;
-    color: #8fb4e8;
+    display: flex;
+    color: #6f97d6;
 }
 #dt_bar .dt-status {
-    flex: 1;
     min-width: 0;
     white-space: nowrap;
     overflow: hidden;
@@ -500,11 +540,11 @@ body.dt-on.dt-gen #chat .mes.last_mes[is_user="false"] .mes_block::after {
 }
 #dt_bar button.dt-btn {
     flex: none;
-    height: 32px;
-    padding: 0 10px;
-    border-radius: 8px !important;
+    height: 30px;
+    padding: 0 12px;
+    border-radius: 15px !important;
     border: 1px solid var(--dt-bar-line) !important;
-    background: transparent !important;
+    background: var(--dt-pill-bg) !important;
     color: var(--dt-fg) !important;
     font: inherit;
     white-space: nowrap;
@@ -519,7 +559,23 @@ body.dt-on.dt-gen #chat .mes.last_mes[is_user="false"] .mes_block::after {
     border-color: var(--dt-accent) !important;
     color: #fff !important;
 }
-#dt_bar button.dt-gear,
+#dt_bar button.dt-gear {
+    flex: none;
+    margin-left: auto;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    border: 1px solid var(--dt-bar-line) !important;
+    border-radius: 50% !important;
+    background: var(--dt-pill-bg) !important;
+    color: var(--dt-dim) !important;
+    cursor: pointer;
+    touch-action: manipulation;
+}
 #dt_bar button.dt-qx {
     flex: none;
     width: 32px;
