@@ -236,6 +236,18 @@ body.dt-on #chat#chat .mes .mes_block {
 body.dt-on #chat#chat .mes.last_mes[is_user="false"] .mes_block {
     padding-bottom: 26px !important;
 }
+/* swipe arrows: "tidy" hides the 1/1 counter when there is only one reply, "fold" shows them on tap */
+body.dt-swipe-tidy #chat .mes:not(.swipes_visible) .swipes-counter {
+    visibility: hidden !important;
+}
+body.dt-swipe-fold #chat .mes:not(.dt-tools-open) :is(.swipe_left, .swipe_right, .swipes-counter) {
+    opacity: 0 !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
+}
+body.dt-swipe-fold #chat#chat .mes.last_mes[is_user="false"]:not(.dt-tools-open) .mes_block {
+    padding-bottom: 0 !important;
+}
 body.dt-on #chat#chat .mes .ch_name {
     min-height: 0 !important;
     min-width: 0 !important;

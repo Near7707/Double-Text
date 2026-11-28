@@ -3,7 +3,7 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.4';
+const VERSION = '0.1.5';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
 const SETTINGS_VERSION = 3;
@@ -35,6 +35,7 @@ const DEFAULTS = {
     scheme: 'auto',
     plainBg: true,
     hideThinking: true,
+    swipeShow: 'tidy',
     preset: '',
     profile: '',
     prompts: { talk: DEFAULT_PROMPTS.talk, action: DEFAULT_PROMPTS.action },
@@ -293,7 +294,7 @@ async function turnOff({ keepQueue = false, keepFlag = false } = {}) {
         state.pendingFire = false;
         finishReveal();
         applyPrompt();
-        document.body.classList.remove('dt-on', 'dt-gen', 'dt-myav', 'dt-plain', 'dt-nothink', 'dt-light', 'dt-dark', ...LOOK_CLASSES);
+        document.body.classList.remove('dt-on', 'dt-gen', 'dt-myav', 'dt-plain', 'dt-nothink', 'dt-swipe-tidy', 'dt-swipe-fold', 'dt-light', 'dt-dark', ...LOOK_CLASSES);
         unwrapAll();
         fixHangingAvatars();
         if (!keepQueue) returnQueueToInput();
@@ -326,6 +327,8 @@ function applyLook() {
     b.toggle('dt-myav', state.on && !!s.showMyAvatar);
     b.toggle('dt-plain', state.on && !!s.plainBg);
     b.toggle('dt-nothink', state.on && !!s.hideThinking);
+    b.toggle('dt-swipe-tidy', state.on && s.swipeShow === 'tidy');
+    b.toggle('dt-swipe-fold', state.on && s.swipeShow === 'fold');
     // Hooks for later styles: the current one is the basic skin, bubble layout, avatar at the top of a run.
     for (const c of LOOK_CLASSES) b.toggle(c, state.on);
 }
@@ -993,7 +996,7 @@ function setSetting(key, val) {
     save();
     if (key === 'style') { applyPrompt(); scanChat(true); }
     if (key === 'askNoInfo' || key === 'situation') applyPrompt();
-    if (['scheme', 'showMyAvatar', 'plainBg', 'hideThinking'].includes(key)) { applyLook(); scanChat(true); }
+    if (['scheme', 'showMyAvatar', 'plainBg', 'hideThinking', 'swipeShow'].includes(key)) { applyLook(); scanChat(true); }
     if (key === 'replyMode' && val === 'manual') clearTimer();
     renderAll();
 }
@@ -1045,6 +1048,7 @@ function buildModalBody() {
         section(t('myAvatarName'), null, seg('showMyAvatar', [[true, t('on')], [false, t('off')]])),
         section(t('plainBgName'), t('plainBgDesc'), seg('plainBg', [[true, t('on')], [false, t('off')]])),
         section(t('hideThinkingName'), t('hideThinkingDesc'), seg('hideThinking', [[true, t('on')], [false, t('off')]])),
+        section(t('swipeName'), t('swipeDesc'), seg('swipeShow', [['tidy', t('swipeTidy')], ['fold', t('swipeFold')], ['keep', t('swipeKeep')]])),
         section(t('askNoInfoName'), t('askNoInfoDesc'), seg('askNoInfo', [[false, t('off')], [true, t('on')]])),
         section(t('switchName'), switchDesc(), seg('switchKind', [['none', t('switchNone')], ['preset', t('switchPreset')], ['profile', t('switchProfile')]]), target),
         h('div', { class: 'dt-sec dt-sec-row' },
@@ -1137,6 +1141,8 @@ function buildPanel() {
         h('small', { class: 'dt-pdesc', text: t('plainBgDesc') }),
         boolBox('hideThinking', t('hideThinkingName')),
         h('small', { class: 'dt-pdesc', text: t('hideThinkingDesc') }),
+        row(t('swipeName'), select('swipeShow', [['tidy', t('swipeTidy')], ['fold', t('swipeFold')], ['keep', t('swipeKeep')]])),
+        h('small', { class: 'dt-pdesc', text: t('swipeDesc') }),
         row(t('timingName'), select('replyMode', [['auto', t('timingAuto')], ['manual', t('timingManual')]])),
         row(`${t('waitName')} (${t('secUnit', { n: '' }).trim() || 's'})`, wait),
         row(t('paceName'), select('pace', [['slow', t('paceSlow')], ['normal', t('paceNormal')], ['fast', t('paceFast')]])),
