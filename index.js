@@ -3,7 +3,7 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.10';
+const VERSION = '0.1.11';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
 const SETTINGS_VERSION = 4;
@@ -22,7 +22,10 @@ const OLD_PROMPTS = {
     talk: '[Messenger chat: {{char}} and {{user}} are texting each other on a messaging app right now. Reply as {{char}} with short, natural text messages. Put each message in its own paragraph, separated by a blank line. Usually send 1 to 4 messages. Write only what {{char}} types: no narration, no actions, no descriptions.]',
     action: '[Messenger chat: {{char}} and {{user}} are texting each other on a messaging app right now. Reply as {{char}} with short, natural text messages. Put each message in its own paragraph, separated by a blank line. Usually send 1 to 4 messages. You may add at most one very short action as its own paragraph, wrapped in *asterisks*. No other narration.]',
 };
-const TEXTING_LINE = '[Situation: {{user}} is sending these messages from a phone messaging app, and {{char}} answers there too. Where the two of them are stays as the story says. If they happen to be together, {{char}} takes that in their own way, in character: going along with it, mentioning it lightly, teasing, or anything else that fits. Vary it and do not keep repeating the same reaction.]';
+const TEXTING_LINE = '[Situation: {{user}} and {{char}} are exchanging short text messages, using whatever way of messaging at a distance exists in this story\'s world: a phone if the world has phones, otherwise something that fits the world. Do not change the world\'s level of technology to make this work. Where the two of them are stays as the story says. If they happen to be together, {{char}} takes that in their own way, in character: going along with it, mentioning it lightly, teasing, or anything else that fits. Vary it and do not keep repeating the same reaction.]';
+// Added now and then (not every turn) so a reply can sometimes be a single line. The AI still decides.
+const SHORT_HINT = '[This time a short reply may fit well: a single word or one line can be enough. If {{char}} clearly has more to say, ignore this.]';
+const SHORT_HINT_RATE = 1 / 3;
 
 const NO_INFO_LINE = '[Do not add status blocks, info panels, or any other extra sections. Only the text messages.]';
 
@@ -36,6 +39,7 @@ const DEFAULTS = {
     switchKind: 'none',
     askNoInfo: false,
     situation: 'keep',
+    clock: 'real',
     showMyAvatar: true,
     avatarSpot: 'above',
     tail: true,
@@ -76,6 +80,8 @@ const state = {
     idleTimer: null,
     bannerTimer: null,
     away: null,
+    shortHint: false,
+    stampMemo: null,
 };
 
 const ctx = () => globalThis.SillyTavern.getContext();
@@ -176,6 +182,7 @@ function applyPrompt() {
     let text = state.on ? (s.style === 'action' ? s.prompts.action : s.prompts.talk) : '';
     if (text && s.situation === 'texting') text = `${TEXTING_LINE}\n${text}`;
     if (text && s.askNoInfo) text += `\n${NO_INFO_LINE}`;
+    if (text && state.shortHint) text += `\n${SHORT_HINT}`;
     try { c.setExtensionPrompt(PROMPT_KEY, text, 1, 0, false, 0); } catch (e) { console.error('[Double Text] prompt', e); }
 }
 
@@ -456,7 +463,12 @@ function markGenActive(type) {
 }
 
 function onGenerationStarted(type, _opts, dryRun) {
-    if (dryRun || type === 'quiet') return;
+    if (dryRun) return;
+    // Roll the short-reply hint for each real reply; other generations go without it.
+    const reply = !type || ['normal', 'swipe', 'regenerate'].includes(type);
+    const hint = reply && state.on && Math.random() < SHORT_HINT_RATE;
+    if (hint !== state.shortHint) { state.shortHint = hint; applyPrompt(); }
+    if (type === 'quiet') return;
     state.sentFlag = false;
     if (type !== 'impersonate') {
         state.lastGen = { messenger: state.on };
@@ -639,7 +651,8 @@ function isActionGroup(nodes) {
     const len = k.textContent.trim().length;
     return len > 0 && len <= 160;
 }
-function formatTime(msg) {
+function formatTime(msg, id) {
+    if (settings().clock === 'story') return storyAt(id)?.time || '';
     try {
         const m = ctx().timestampToMoment?.(msg.send_date);
         return m && m.isValid?.() ? m.format('LT') : '';
@@ -660,7 +673,8 @@ function decorate(mesEl, force = false) {
         setAvatarName(mesEl, msg);
         const split = !!(msg.is_user || msg.extra?.[MODULE]);
         const actions = msg.is_user || (split && settings().style === 'action');
-        const sig = `${split ? 's' : 'w'}${actions ? 'a' : 'n'}${msg.is_user ? 'u' : 'c'}`;
+        const time = formatTime(msg, id);
+        const sig = `${split ? 's' : 'w'}${actions ? 'a' : 'n'}${msg.is_user ? 'u' : 'c'}|${time}`;
         const existing = text.querySelector(':scope > .dt-wrap');
         if (existing && !force && existing.dataset.sig === sig) { applyReveal(mesEl); return; }
         if (existing) unwrap(text);
@@ -702,7 +716,6 @@ function decorate(mesEl, force = false) {
             for (const n of g) bubble.append(n);
             rows.push(h('div', { class: `dt-row${action ? ' dt-row-action' : ''}` }, bubble));
         }
-        const time = formatTime(msg);
         const lastBubbleRow = [...rows].reverse().find(r => !r.classList.contains('dt-row-action') && !r.classList.contains('dt-row-info'));
         if (time && lastBubbleRow) lastBubbleRow.append(h('span', { class: 'dt-time', text: time }));
         wrap.append(...rows);
@@ -981,10 +994,21 @@ function dayLabel(d) {
 }
 function refreshDays() {
     const on = isTexting();
+    const story = settings().clock === 'story';
     const chat = ctx().chat || [];
     document.querySelectorAll('#chat .mes').forEach((el) => {
         let label = '';
-        if (on && el.getAttribute('is_system') !== 'true') {
+        if (on && story && el.getAttribute('is_system') !== 'true') {
+            const id = Number(el.getAttribute('mesid'));
+            const st = storyAt(id);
+            if (st?.day) {
+                let prevIdx = -1;
+                for (let i = id - 1; i >= 0; i--) {
+                    if (chat[i] && !chat[i].is_system) { prevIdx = i; break; }
+                }
+                if (prevIdx < 0 || storyAt(prevIdx)?.dayKey !== st.dayKey) label = st.day;
+            }
+        } else if (on && el.getAttribute('is_system') !== 'true') {
             const id = Number(el.getAttribute('mesid'));
             const d = dayOf(chat[id]);
             if (d) {
@@ -1009,6 +1033,129 @@ function refreshDays() {
         if (span.textContent !== label) span.textContent = label;
         el.classList.add('dt-newday');
     });
+}
+
+// ---------- story clock (Date & time: From info blocks) ----------
+// Reads the story's date and time from the info block in the saved reply text. Display only: nothing is saved,
+// so swipes and edits are picked up on the next redraw. Messages without one follow the one before them.
+// Only labelled values, or values inside tags (where info blocks live), are trusted, so dates in dialogue are left alone.
+const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+const parseCache = new Map();
+const DATE_LABEL = /(날짜|일자|date)\s*[:：]?\s*$/i;
+const TIME_LABEL = /(시간|시각|time|clock)\s*[:：]?\s*$/i;
+function taggedText(raw) {
+    const parts = [];
+    const re = /<([A-Za-z][\w:-]*)[^>]*>([\s\S]*?)<\/\1\s*>/g;
+    let m;
+    while ((m = re.exec(raw))) parts.push(m[2]);
+    const fence = /```[\s\S]*?```/g;
+    while ((m = fence.exec(raw))) parts.push(m[0]);
+    return parts.join('\n');
+}
+function findDate(text, needLabel) {
+    const pats = [
+        { re: /(\d{1,4})\s*[-./]\s*(\d{1,2})\s*[-./]\s*(\d{1,2})(?!\d)/g, f: m => [m[1], m[2], m[3]] },
+        { re: /(\d{1,4})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일/g, f: m => [m[1], m[2], m[3]] },
+        { re: new RegExp(`(${MONTHS.join('|')}|${MONTHS.map(x => x.slice(0, 3)).join('|')})\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(\\d{1,4})(?!\\d)`, 'gi'), f: m => [m[3], monthNum(m[1]), m[2]] },
+        { re: new RegExp(`(\\d{1,2})(?:st|nd|rd|th)?\\s+(${MONTHS.join('|')}|${MONTHS.map(x => x.slice(0, 3)).join('|')})\\.?,?\\s+(\\d{1,4})(?!\\d)`, 'gi'), f: m => [m[3], monthNum(m[2]), m[1]] },
+    ];
+    let best = null;
+    for (const p of pats) {
+        p.re.lastIndex = 0;
+        let m;
+        while ((m = p.re.exec(text))) {
+            const [y, mo, d] = p.f(m).map(Number);
+            if (!(y >= 1 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31)) continue;
+            const labelled = DATE_LABEL.test(text.slice(Math.max(0, m.index - 14), m.index).replace(/[^\S\n]*[\p{Extended_Pictographic}️]+[^\S\n]*/gu, ''));
+            if (needLabel && !labelled) continue;
+            // Short dotted numbers like "1.2.3" are versions or scores, not dates, unless labelled.
+            if (!labelled && p === pats[0] && m[1].length < 3) continue;
+            const cand = { y, mo, d, at: m.index, labelled };
+            if (!best || (cand.labelled && !best.labelled) || (cand.labelled === best.labelled && cand.at < best.at)) best = cand;
+        }
+    }
+    return best;
+}
+function monthNum(name) { return MONTHS.findIndex(x => x.startsWith(String(name).toLowerCase().slice(0, 3))) + 1; }
+function findDayCount(text) {
+    const m = /(\d{1,5})\s*일\s*차/.exec(text) || /\bday\s*(\d{1,5})\b/i.exec(text);
+    return m ? Number(m[1]) : null;
+}
+function findTime(text, needLabel) {
+    const re = /(오전|오후|AM|PM)?\s*(\d{1,2})\s*:\s*(\d{2})(?!\d)\s*(AM|PM|a\.m\.|p\.m\.)?|(오전|오후)?\s*(\d{1,2})\s*시(?!\s*간)(?:\s*(\d{1,2})\s*분)?/gi;
+    let best = null;
+    let m;
+    while ((m = re.exec(text))) {
+        const colon = m[2] !== undefined;
+        let hh = Number(colon ? m[2] : m[6]);
+        const mm = Number(colon ? m[3] : (m[7] ?? 0));
+        const ampm = String((colon ? (m[1] || m[4]) : m[5]) || '').toLowerCase().replace(/\./g, '');
+        if (ampm === '오후' || ampm === 'pm') { if (hh < 12) hh += 12; } else if ((ampm === '오전' || ampm === 'am') && hh === 12) hh = 0;
+        if (!(hh >= 0 && hh <= 24 && mm >= 0 && mm <= 59)) continue;
+        const labelled = TIME_LABEL.test(text.slice(Math.max(0, m.index - 14), m.index).replace(/[^\S\n]*[\p{Extended_Pictographic}️]+[^\S\n]*/gu, ''));
+        if (needLabel && !labelled) continue;
+        const cand = { hh: hh % 24, mm, labelled, at: m.index };
+        if (!best || (cand.labelled && !best.labelled)) best = cand;
+        if (best.labelled) break;
+    }
+    return best;
+}
+function parseStory(raw) {
+    const key = String(raw || '');
+    if (parseCache.has(key)) return parseCache.get(key);
+    let out = null;
+    try {
+        const tagged = taggedText(key);
+        const date = (tagged && findDate(tagged, false)) || findDate(key, true);
+        const time = (tagged && findTime(tagged, false)) || findTime(key, true);
+        const count = date ? null : findDayCount(tagged || '') ?? null;
+        if (date || time || count) out = { date, time, count };
+    } catch { out = null; }
+    if (parseCache.size > 500) parseCache.clear();
+    parseCache.set(key, out);
+    return out;
+}
+function storyLabel(p) {
+    if (p.date) {
+        const { y, mo, d } = p.date;
+        if (lang() === 'ko') return `${y}년 ${mo}월 ${d}일`;
+        const name = MONTHS[mo - 1];
+        return `${name[0].toUpperCase()}${name.slice(1)} ${d}, ${y}`;
+    }
+    return t('storyDay', { n: p.count });
+}
+function storyTime(tm) {
+    const hh = String(tm.hh).padStart(2, '0');
+    return `${hh}:${String(tm.mm).padStart(2, '0')}`;
+}
+// The story date and time in effect at message id: its own, or carried over from earlier messages.
+function storyAt(id) {
+    if (!state.stampMemo) {
+        state.stampMemo = new Map();
+        queueMicrotask(() => { state.stampMemo = null; });
+    }
+    const memo = state.stampMemo;
+    if (memo.has(id)) return memo.get(id);
+    const chat = ctx().chat || [];
+    let day = null;
+    let time = null;
+    // Walk back until both are known (bounded, so long chats stay quick).
+    for (let i = id, steps = 0; i >= 0 && steps < 300; i--, steps++) {
+        const msg = chat[i];
+        if (!msg || msg.is_system || msg.is_user) continue;
+        const p = parseStory(msg.mes);
+        if (!p) continue;
+        if (!time && p.time) time = p.time;
+        // Stop at the nearest message with a date, so an earlier day never lends its time to a later one.
+        if (p.date || p.count) { day = p; break; }
+    }
+    const out = (day || time) ? {
+        day: day ? storyLabel(day) : '',
+        dayKey: day ? (day.date ? `${day.date.y}-${day.date.mo}-${day.date.d}` : `c${day.count}`) : '',
+        time: time ? storyTime(time) : '',
+    } : null;
+    memo.set(id, out);
+    return out;
 }
 
 // ---------- new-message banner ----------
@@ -1292,6 +1439,7 @@ function setSetting(key, val) {
     if (key === 'style') { applyPrompt(); scanChat(true); }
     if (key === 'askNoInfo' || key === 'situation') applyPrompt();
     if (['scheme', 'showMyAvatar', 'plainBg', 'hideThinking', 'swipeShow', 'avatarSpot', 'tail'].includes(key)) { applyLook(); scanChat(true); }
+    if (key === 'clock') { scanChat(true); refreshDays(); }
     if (key === 'replyMode' && val === 'manual') clearTimer();
     if (key === 'toggleSpot') ensureToggle();
     renderAll();
@@ -1338,6 +1486,7 @@ function buildModalBody() {
     return [
         modeRow,
         section(t('situationName'), t('situationDesc'), seg('situation', [['keep', t('situationKeep')], ['texting', t('situationTexting')]])),
+        section(t('clockName'), t('clockDesc'), seg('clock', [['real', t('clockReal')], ['story', t('clockStory')]])),
         section(t('styleName'), t('styleDesc'), seg('style', [['talk', t('styleTalk')], ['action', t('styleAction')]])),
         section(t('timingName'), t('waitDesc'), seg('replyMode', [['auto', t('timingAuto')], ['manual', t('timingManual')]]), waitRow),
         section(t('schemeName'), null, seg('scheme', [['auto', t('schemeAuto')], ['light', t('schemeLight')], ['dark', t('schemeDark')]])),
@@ -1432,6 +1581,8 @@ function buildPanel() {
         h('label', { class: 'checkbox_label' }, mode, h('span', { text: t('modeName') })),
         h('small', { class: 'dt-pdesc', text: t('modeDesc') }),
         row(t('situationName'), select('situation', [['keep', t('situationKeep')], ['texting', t('situationTexting')]])),
+        row(t('clockName'), select('clock', [['real', t('clockReal')], ['story', t('clockStory')]])),
+        h('small', { class: 'dt-pdesc', text: t('clockDesc') }),
         row(t('styleName'), select('style', [['talk', t('styleTalk')], ['action', t('styleAction')]])),
         h('small', { class: 'dt-pdesc', text: t('styleDesc') }),
         row(t('schemeName'), select('scheme', [['auto', t('schemeAuto')], ['light', t('schemeLight')], ['dark', t('schemeDark')]])),
