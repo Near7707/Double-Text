@@ -59,8 +59,12 @@ body.dt-light {
     opacity: 1;
     color: #8fb4e8;
 }
-#dt_toggle.dt-disabled {
+#dt_toggle.dt-disabled,
+#dt_menu_item.dt-disabled {
     opacity: 0.35;
+}
+#dt_menu_item.dt-active .extensionsMenuExtensionButton {
+    color: #8fb4e8;
 }
 #dt_queue_send {
     order: 0;

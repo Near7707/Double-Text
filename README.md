@@ -30,7 +30,7 @@ https://github.com/Near7707/Double-Text
 ## How to use
 
 1. Open a one-on-one chat (group chats are not supported yet).
-2. Tap the 💬 button next to the menu button below the chat.
+2. Tap the 💬 button next to the menu button below the chat, or pick **Messenger mode** in the extensions (wand) menu. If the input box gets too narrow, set **💬 button** to *Wand menu only*.
 3. Send a few messages. A bar above the input shows the countdown, **Reply now**, and **Cancel**.
 4. Use the ⚙ button on that bar for quick settings. All settings are also in **Extensions → Double Text**.
 
@@ -106,7 +106,7 @@ https://github.com/Near7707/Double-Text
 ### 쓰는 법
 
 1. 1:1 채팅방을 열어요(그룹 채팅은 아직 지원하지 않아요).
-2. 채팅 아래 메뉴 버튼 옆의 💬 버튼을 눌러요.
+2. 채팅 아래 메뉴 버튼 옆의 💬 버튼을 누르거나, 마법봉(확장) 메뉴에서 **메신저 모드**를 골라요. 입력칸이 너무 좁아지면 **💬 버튼 위치**를 *마법봉 메뉴에만*으로 바꿔요.
 3. 메시지를 몇 개 보내요. 입력칸 위 막대에 남은 시간, **지금 답 받기**, **취소**가 보여요.
 4. 막대의 ⚙ 버튼으로 빠른 설정을 열어요. 전체 설정은 **확장 → Double Text**에도 있어요.
 

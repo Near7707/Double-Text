@@ -3,7 +3,7 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.5';
+const VERSION = '0.1.6';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
 const SETTINGS_VERSION = 3;
@@ -36,6 +36,7 @@ const DEFAULTS = {
     plainBg: true,
     hideThinking: true,
     swipeShow: 'tidy',
+    toggleSpot: 'input',
     preset: '',
     profile: '',
     prompts: { talk: DEFAULT_PROMPTS.talk, action: DEFAULT_PROMPTS.action },
@@ -938,21 +939,48 @@ function renderQueueButton() {
 }
 
 // ---------- toggle button ----------
+// The 💬 button sits next to the menu button, or only in the extensions (wand) menu when the user
+// wants more room for the input box. The wand menu item is always there, so the mode can be turned on either way.
 function ensureToggle() {
     let btn = document.getElementById('dt_toggle');
-    if (!btn) {
-        const left = document.getElementById('leftSendForm');
-        if (!left) return;
-        btn = h('div', { id: 'dt_toggle', class: 'fa-solid fa-comment-dots interactable', role: 'button', tabindex: '0' });
-        btn.addEventListener('click', () => toggleMode());
-        const opts = document.getElementById('options_button');
-        if (opts && opts.parentElement === left) opts.after(btn); else left.append(btn);
+    if (settings().toggleSpot === 'menu') {
+        btn?.remove();
+    } else {
+        if (!btn) {
+            const left = document.getElementById('leftSendForm');
+            if (left) {
+                btn = h('div', { id: 'dt_toggle', class: 'fa-solid fa-comment-dots interactable', role: 'button', tabindex: '0' });
+                btn.addEventListener('click', () => toggleMode());
+                const opts = document.getElementById('options_button');
+                if (opts && opts.parentElement === left) opts.after(btn); else left.append(btn);
+            }
+        }
+        if (btn) {
+            btn.title = t('toggleTitle');
+            btn.setAttribute('aria-label', t('toggleTitle'));
+            btn.setAttribute('aria-pressed', String(state.on));
+            btn.classList.toggle('dt-active', state.on);
+            btn.classList.toggle('dt-disabled', !!ctx().groupId);
+        }
     }
-    btn.title = t('toggleTitle');
-    btn.setAttribute('aria-label', t('toggleTitle'));
-    btn.setAttribute('aria-pressed', String(state.on));
-    btn.classList.toggle('dt-active', state.on);
-    btn.classList.toggle('dt-disabled', !!ctx().groupId);
+    ensureMenuItem();
+}
+function ensureMenuItem() {
+    const menu = document.getElementById('extensionsMenu');
+    if (!menu) return;
+    let item = document.getElementById('dt_menu_item');
+    if (!item) {
+        item = h('div', { id: 'dt_menu_item', class: 'list-group-item flex-container flexGap5 interactable', role: 'button', tabindex: '0' },
+            h('div', { class: 'fa-fw fa-solid fa-comment-dots extensionsMenuExtensionButton' }),
+            h('span', { class: 'dt-menu-label' }));
+        item.addEventListener('click', () => toggleMode());
+        menu.append(item);
+    }
+    item.querySelector('.dt-menu-label').textContent = `${t('toggleTitle')} · ${t(state.on ? 'stateOn' : 'stateOff')}`;
+    item.title = t('toggleTitle');
+    item.setAttribute('aria-pressed', String(state.on));
+    item.classList.toggle('dt-active', state.on);
+    item.classList.toggle('dt-disabled', !!ctx().groupId);
 }
 
 // ---------- settings UI (quick settings + extensions panel share one store) ----------
@@ -998,6 +1026,7 @@ function setSetting(key, val) {
     if (key === 'askNoInfo' || key === 'situation') applyPrompt();
     if (['scheme', 'showMyAvatar', 'plainBg', 'hideThinking', 'swipeShow'].includes(key)) { applyLook(); scanChat(true); }
     if (key === 'replyMode' && val === 'manual') clearTimer();
+    if (key === 'toggleSpot') ensureToggle();
     renderAll();
 }
 async function editPrompt() {
@@ -1049,6 +1078,7 @@ function buildModalBody() {
         section(t('plainBgName'), t('plainBgDesc'), seg('plainBg', [[true, t('on')], [false, t('off')]])),
         section(t('hideThinkingName'), t('hideThinkingDesc'), seg('hideThinking', [[true, t('on')], [false, t('off')]])),
         section(t('swipeName'), t('swipeDesc'), seg('swipeShow', [['tidy', t('swipeTidy')], ['fold', t('swipeFold')], ['keep', t('swipeKeep')]])),
+        section(t('spotName'), t('spotDesc'), seg('toggleSpot', [['input', t('spotInput')], ['menu', t('spotMenu')]])),
         section(t('askNoInfoName'), t('askNoInfoDesc'), seg('askNoInfo', [[false, t('off')], [true, t('on')]])),
         section(t('switchName'), switchDesc(), seg('switchKind', [['none', t('switchNone')], ['preset', t('switchPreset')], ['profile', t('switchProfile')]]), target),
         h('div', { class: 'dt-sec dt-sec-row' },
@@ -1143,6 +1173,8 @@ function buildPanel() {
         h('small', { class: 'dt-pdesc', text: t('hideThinkingDesc') }),
         row(t('swipeName'), select('swipeShow', [['tidy', t('swipeTidy')], ['fold', t('swipeFold')], ['keep', t('swipeKeep')]])),
         h('small', { class: 'dt-pdesc', text: t('swipeDesc') }),
+        row(t('spotName'), select('toggleSpot', [['input', t('spotInput')], ['menu', t('spotMenu')]])),
+        h('small', { class: 'dt-pdesc', text: t('spotDesc') }),
         row(t('timingName'), select('replyMode', [['auto', t('timingAuto')], ['manual', t('timingManual')]])),
         row(`${t('waitName')} (${t('secUnit', { n: '' }).trim() || 's'})`, wait),
         row(t('paceName'), select('pace', [['slow', t('paceSlow')], ['normal', t('paceNormal')], ['fast', t('paceFast')]])),
