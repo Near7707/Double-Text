@@ -502,7 +502,7 @@ function isBlankNode(n) {
     if (n.nodeType === 3) return !n.textContent.trim();
     return n.nodeType === 1 && n.tagName === 'BR';
 }
-// Info blocks: SillyTavern strips unknown tags like <Scene_Info> but keeps what is inside,
+// Info blocks: SillyTavern strips unknown tags like <Status_Box> but keeps what is inside,
 // so we look for parts made only of "box" elements (small text, panels, tables, folded details).
 const INFO_TAGS = new Set(['SMALL', 'DETAILS', 'DIV', 'TABLE', 'SECTION', 'ASIDE', 'FIELDSET']);
 function isUnknownTag(n) {
