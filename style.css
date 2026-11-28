@@ -3,18 +3,32 @@
 body {
     --dt-user-bg: #3f679e;
     --dt-user-fg: #ffffff;
-    --dt-ai-bg: color-mix(in srgb, var(--SmartThemeBodyColor, #ddd) 13%, transparent);
-    --dt-ai-border: color-mix(in srgb, var(--SmartThemeBodyColor, #ddd) 18%, transparent);
-    --dt-fg: var(--SmartThemeBodyColor, #e9e9ec);
-    --dt-dim: color-mix(in srgb, var(--SmartThemeBodyColor, #e9e9ec) 70%, transparent);
     --dt-accent: #3f679e;
-    --dt-unread: #c8891b;
     --dt-panel-bg: #22252b;
     --dt-panel-fg: #e9e9ec;
     --dt-panel-dim: #a3a5ac;
     --dt-panel-line: #30343c;
     --dt-panel-field: #17181c;
     --dt-panel-field-line: #4a4f59;
+    /* messenger colors (dark by default; .dt-light swaps them) */
+    --dt-bg: #17181c;
+    --dt-fg: #e9e9ec;
+    --dt-dim: #9a9ca3;
+    --dt-ai-bg: #2b2e35;
+    --dt-ai-border: #363a42;
+    --dt-unread: #e8b04a;
+    --dt-bar-bg: #22252b;
+    --dt-bar-line: #30343c;
+}
+body.dt-light {
+    --dt-bg: #eef0f3;
+    --dt-fg: #1f2328;
+    --dt-dim: #5f6570;
+    --dt-ai-bg: #ffffff;
+    --dt-ai-border: #dde0e5;
+    --dt-unread: #a8690a;
+    --dt-bar-bg: #ffffff;
+    --dt-bar-line: #d5d9df;
 }
 
 /* ---------- toggle + queue buttons in the send form ---------- */
@@ -83,6 +97,61 @@ body.dt-on #chat .mes .mes_text {
     padding: 0;
 }
 
+/* ---------- messenger look: wins over the user's theme inside the chat only ---------- */
+body.dt-on.dt-plain #chat {
+    background: var(--dt-bg) !important;
+    background-image: none !important;
+}
+body.dt-on #chat .mes,
+body.dt-on #chat .mes .mes_block,
+body.dt-on #chat .mes .ch_name,
+body.dt-on #chat .mes .mes_text {
+    border: none !important;
+    box-shadow: none !important;
+    outline: none !important;
+    text-shadow: none !important;
+}
+body.dt-on #chat .mes .mes_block,
+body.dt-on #chat .mes .mes_text {
+    background: transparent !important;
+}
+body.dt-on #chat .mes .mes_text,
+body.dt-on #chat .mes .mes_text :not(code):not(pre):not(kbd):not(samp),
+body.dt-on #chat .mes .name_text,
+body.dt-on #dt_bar {
+    font-family: system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif !important;
+}
+body.dt-on #chat .mes .name_text {
+    font-size: 0.8em !important;
+    font-weight: 500 !important;
+    color: var(--dt-dim) !important;
+}
+body.dt-on #chat .mes .dt-bubble {
+    color: var(--dt-fg) !important;
+}
+body.dt-on #chat .mes[is_user="true"] .dt-bubble {
+    color: var(--dt-user-fg) !important;
+}
+body.dt-on #chat .mes .dt-bubble * {
+    color: inherit !important;
+}
+body.dt-on #chat .mes .mes_text {
+    align-self: stretch !important;
+    width: 100%;
+    box-sizing: border-box;
+}
+body.dt-on #chat .mes .dt-bubble em,
+body.dt-on #chat .mes .dt-bubble i {
+    font-style: italic;
+}
+/* my avatar: on the right; later messages of a run keep its width but no height (see .dt-cont) */
+body.dt-on.dt-myav #chat .mes[is_user="true"] {
+    flex-direction: row-reverse !important;
+}
+body.dt-on.dt-myav #chat .mes[is_user="true"] .mesAvatarWrapper {
+    display: flex !important;
+}
+
 body.dt-on .dt-wrap {
     display: flex;
     flex-direction: column;
@@ -141,18 +210,23 @@ body.dt-on .mes[is_user="true"] .dt-wrap {
 }
 
 .dt-row-action {
-    align-self: stretch;
-    justify-content: center !important;
+    justify-content: flex-start !important;
+}
+.mes[is_user="true"] .dt-row-action {
+    justify-content: flex-end !important;
 }
 .dt-action {
     max-width: 86%;
-    text-align: center;
     font-size: 0.88em;
-    color: var(--dt-dim);
-    padding: 1px 0;
+    font-style: italic;
+    color: var(--dt-dim) !important;
+    padding: 1px 4px;
 }
+.mes[is_user="true"] .dt-action {
+    text-align: right;
+}
+.dt-action * { color: inherit !important; }
 .dt-action p { margin: 0; }
-.dt-action em, .dt-action i { color: inherit; }
 
 /* time only on the last message of a run from the same sender */
 body.dt-on #chat .mes[is_user="true"]:has(+ .mes[is_user="true"]) .dt-time,
@@ -281,8 +355,8 @@ body.dt-on.dt-gen #chat .mes.last_mes[is_user="false"] .mes_block::after {
     min-height: 34px;
     padding: 0 2px 0 8px;
     border-radius: 10px;
-    background: var(--SmartThemeBlurTintColor, rgba(30, 32, 36, 0.9));
-    border: 1px solid var(--SmartThemeBorderColor, #30343c);
+    background: var(--dt-bar-bg);
+    border: 1px solid var(--dt-bar-line);
 }
 #dt_bar .dt-icon {
     flex: none;
@@ -303,7 +377,7 @@ body.dt-on.dt-gen #chat .mes.last_mes[is_user="false"] .mes_block::after {
     height: 32px;
     padding: 0 10px;
     border-radius: 8px !important;
-    border: 1px solid var(--SmartThemeBorderColor, #3a3e47) !important;
+    border: 1px solid var(--dt-bar-line) !important;
     background: transparent !important;
     color: var(--dt-fg) !important;
     font: inherit;

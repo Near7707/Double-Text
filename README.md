@@ -6,14 +6,16 @@ Messenger-style chat for SillyTavern. Send several short messages in a row, and 
 
 ## What it does
 
-- **Messenger mode**: one button next to the menu button turns your chat into message bubbles. Turn it off and the normal chat is back.
+- **Messenger mode**: one button next to the menu button turns your chat into message bubbles. Each chat remembers whether it was on. Turn it off and the normal chat is back.
+- **Messenger look**: while it is on, the chat area uses its own plain colors (auto, light or dark), plain font, and no theme lines, so it looks like a messaging app whatever theme you use. Avatar size and shape stay as your theme has them.
 - **Send in a row**: send messages as usual. The AI waits instead of replying to each one.
 - **One reply, many bubbles**: when you go quiet for a few seconds (or tap **Reply now**), the AI is called once. Its reply is split by blank lines into bubbles that arrive one by one with a typing indicator. Tap the chat to show them all at once.
 - **Read receipts**: your bubbles show a small "1" until the AI starts replying.
 - **Messages during a reply**: while the AI is replying, press the extra send button (or Enter on PC). The message waits as a dashed bubble and is sent when the reply is done.
 - **Tidy view**: your messages have no avatar, a run of messages shows the avatar and name once, and info blocks (status panels, small-text boxes) fold into one "📋 Info" line. Tap a bubble to show that message's buttons and extension icons.
 - **Optional messenger preset**: you don't need a special preset. If you have one, messenger mode can switch to it (or to a connection profile) and switch back when turned off.
-- **Two reply styles**: 💬 Talk only, or 🎭 Short actions (one short `*action*` line, shown as a gray line).
+- **Situation**: *As is* keeps the current scene (talking face to face is fine), *Texting* tells the AI you are messaging each other.
+- **Their replies**: 💬 Talk only, or 🎭 Talk + short actions. Actions show in gray on the side of whoever did them.
 
 Bubbles are display only. The saved chat text is never changed, so turning the extension off or removing it leaves your chat as it was.
 
@@ -36,7 +38,11 @@ https://github.com/Near7707/Double-Text
 
 | Setting | What it does |
 |---|---|
-| Reply style | Talk only / Short actions |
+| Situation | As is / Texting |
+| Their replies | Talk only / Talk + short actions |
+| Messenger colors | Auto / Light / Dark |
+| Show my avatar | On by default, on the right, once per run of messages |
+| Plain chat background | On by default. Turn off to keep your theme's or another extension's background. |
 | Reply timing | Auto (reply after the wait time) / Manual only |
 | Wait time | 3–30 seconds, default 8. Shorter means more AI calls. |
 | Bubble pace | Slow / Normal / Fast |
@@ -49,7 +55,8 @@ https://github.com/Near7707/Double-Text
 
 - If your preset asks for long, detailed narration, replies may sometimes come out longer than chat messages. The messenger instruction usually wins, but not always. A preset with long narration turned off fits best, if you want one.
 - "Ask the AI to skip info blocks" saves tokens, but may clash with a preset that requires info blocks, or with extensions that read them.
-- Changing chats turns messenger mode off and switches the preset back.
+- Each chat remembers messenger mode with a small flag in that chat's own data (only this extension's key; your messages are not changed). Renamed and branched chats keep it. Group chats always stay normal.
+- If you use preset switching, entering a messenger chat switches the preset, and leaving it switches back.
 - If you change the preset yourself while messenger mode is on, turning it off leaves your choice alone.
 
 ## Good to know
@@ -72,14 +79,16 @@ See [LICENSE](LICENSE).
 
 ### 할 수 있는 것
 
-- **메신저 모드**: 메뉴 버튼 옆 버튼 하나로 채팅이 말풍선 화면으로 바뀌어요. 끄면 원래 화면으로 돌아와요.
+- **메신저 모드**: 메뉴 버튼 옆 버튼 하나로 채팅이 말풍선 화면으로 바뀌어요. 방마다 켜 둔 걸 기억하고, 끄면 원래 화면으로 돌아와요.
+- **메신저 화면**: 켜 있는 동안 채팅 영역은 테마와 상관없이 확장의 색(자동/밝게/어둡게), 기본 고딕 글꼴, 선 없는 화면으로 바뀌어요. 프사 크기와 모양은 테마 그대로예요.
+- **상황**: "그대로"는 지금 장면을 이어가고(마주 보고 대화해도 돼요), "문자로 대화"는 메신저로 주고받는 상황이라고 AI에게 알려요.
 - **연달아 보내기**: 평소처럼 보내면 돼요. AI는 메시지마다 답하지 않고 기다려요.
 - **한 번 생성, 여러 말풍선**: 몇 초 동안 조용하면(또는 **지금 답 받기**를 누르면) AI를 한 번만 불러요. 답은 빈 줄 기준으로 나뉘어 "입력 중" 표시와 함께 하나씩 도착해요. 채팅을 누르면 한꺼번에 보여요.
 - **읽음 "1"**: AI가 답을 쓰기 시작할 때까지 내 말풍선에 작은 "1"이 붙어요.
 - **답장 중에 보내기**: AI가 답하는 동안에는 추가로 생기는 보내기 버튼(PC는 Enter)으로 보내요. 점선 말풍선으로 기다렸다가 답이 끝나면 보내져요.
 - **깔끔한 화면**: 내 메시지는 프사 없이, 연달아 온 메시지는 프사와 이름을 한 번만 보여 줘요. 인포블럭(상태창, 작은 글씨 상자)은 "📋 정보" 한 줄로 접혀요. 말풍선을 누르면 그 메시지의 버튼과 확장 아이콘이 나와요.
 - **메신저 프리셋은 선택**: 따로 만들 필요 없어요. 있으면 켤 때 그 프리셋(또는 연결 프로필)으로 바꾸고, 끌 때 원래대로 돌려놔요.
-- **대화 방식 두 가지**: 💬 대화만 / 🎭 짧은 행동 허용(`*행동*` 한 줄을 회색 줄로 보여 줌).
+- **상대 답장**: 💬 말만 / 🎭 말 + 짧은 행동. 행동은 그 사람 말풍선 쪽에 회색 글씨로 보여요.
 
 말풍선은 화면에서만 나눠요. 저장된 채팅 글은 고치지 않아서, 확장을 끄거나 지워도 채팅은 그대로예요.
 
@@ -102,7 +111,8 @@ https://github.com/Near7707/Double-Text
 
 - 프리셋이 길고 자세한 묘사를 요구하면 가끔 답이 길게 나올 수 있어요. 보통은 메신저 안내 문구가 이기지만 완전히 막지는 못해요.
 - "AI에게 인포블럭 빼 달라고 하기"는 토큰을 아껴 주지만, 인포블럭을 쓰라는 프리셋이나 인포블럭을 읽는 확장과 부딪힐 수 있어요.
-- 채팅방을 옮기면 메신저 모드가 꺼지고 프리셋도 원래대로 돌아가요.
+- 방마다 기억하는 건 그 채팅방 데이터에 확장 전용 표시 하나를 넣는 방식이에요(대화 내용은 안 건드려요). 이름을 바꾸거나 분기한 방도 이어지고, 그룹 채팅은 항상 꺼져 있어요.
+- 프리셋 전환을 쓰면 메신저 방에 들어갈 때 바꾸고 나올 때 되돌려요.
 - 메신저 모드 중에 프리셋을 직접 바꿨다면, 끌 때 그 선택을 그대로 둬요.
 - 메시지를 붙잡아 두는 동안에도 실리태번은 "생성 시작" 알림을 보내요. 그 알림에 반응하는 다른 확장은 답 없는 시작을 받을 수 있어요.
 - 답장 중에 기다리는 메시지는 보낼 때까지 이 브라우저에 보관돼요. 채팅방을 나갔다 돌아오면 입력칸으로 돌려놔요.

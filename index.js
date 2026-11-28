@@ -3,15 +3,21 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.1';
+const VERSION = '0.1.2';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
-const SETTINGS_VERSION = 2;
+const SETTINGS_VERSION = 3;
 
 const DEFAULT_PROMPTS = {
+    talk: '[Chat-style reply: answer as {{char}} in short, natural lines, like a messenger chat. Put each line in its own paragraph, separated by a blank line. Usually 1 to 4 lines. Write only what {{char}} says: no narration, no actions. Keep the current scene and situation as they are.]',
+    action: '[Chat-style reply: answer as {{char}} in short, natural lines, like a messenger chat. Put each line in its own paragraph, separated by a blank line. Usually 1 to 4 lines. Write mostly what {{char}} says. You may add at most one very short action of {{char}} as its own paragraph, wrapped in *asterisks*. No other narration. Keep the current scene and situation as they are.]',
+};
+// Defaults of 0.1.0–0.1.1. Untouched copies are moved to the new wording.
+const OLD_PROMPTS = {
     talk: '[Messenger chat: {{char}} and {{user}} are texting each other on a messaging app right now. Reply as {{char}} with short, natural text messages. Put each message in its own paragraph, separated by a blank line. Usually send 1 to 4 messages. Write only what {{char}} types: no narration, no actions, no descriptions.]',
     action: '[Messenger chat: {{char}} and {{user}} are texting each other on a messaging app right now. Reply as {{char}} with short, natural text messages. Put each message in its own paragraph, separated by a blank line. Usually send 1 to 4 messages. You may add at most one very short action as its own paragraph, wrapped in *asterisks*. No other narration.]',
 };
+const TEXTING_LINE = '[Situation: {{char}} and {{user}} are texting each other on a messaging app right now.]';
 
 const NO_INFO_LINE = '[Do not add status blocks, info panels, or any other extra sections. Only the text messages.]';
 
@@ -24,6 +30,10 @@ const DEFAULTS = {
     style: 'talk',
     switchKind: 'none',
     askNoInfo: false,
+    situation: 'keep',
+    showMyAvatar: true,
+    scheme: 'auto',
+    plainBg: true,
     preset: '',
     profile: '',
     prompts: { talk: DEFAULT_PROMPTS.talk, action: DEFAULT_PROMPTS.action },
@@ -70,6 +80,11 @@ function settings() {
     s.waitSec = Math.min(30, Math.max(3, Number(s.waitSec) || 8));
     // v1 -> v2: preset switching became optional; an unfinished choice falls back to "no change".
     if ((s.v ?? 1) < 2 && s.switchKind === 'preset' && !s.preset) s.switchKind = 'none';
+    // v2 -> v3: instructions no longer assume texting (that is now the "Situation" setting).
+    if ((s.v ?? 1) < 3) {
+        if (s.prompts.talk === OLD_PROMPTS.talk) s.prompts.talk = DEFAULT_PROMPTS.talk;
+        if (s.prompts.action === OLD_PROMPTS.action) s.prompts.action = DEFAULT_PROMPTS.action;
+    }
     s.v = SETTINGS_VERSION;
     return s;
 }
@@ -132,6 +147,7 @@ function applyPrompt() {
     const c = ctx();
     const s = settings();
     let text = state.on ? (s.style === 'action' ? s.prompts.action : s.prompts.talk) : '';
+    if (text && s.situation === 'texting') text = `${TEXTING_LINE}\n${text}`;
     if (text && s.askNoInfo) text += `\n${NO_INFO_LINE}`;
     try { c.setExtensionPrompt(PROMPT_KEY, text, 1, 0, false, 0); } catch (e) { console.error('[Double Text] prompt', e); }
 }
@@ -212,34 +228,62 @@ async function restorePreset() {
 }
 
 // ---------- mode on / off ----------
-async function turnOn() {
+// ---------- per-chat memory: a small flag in this chat's metadata (the extension's own key) ----------
+function roomFlag() {
+    const md = ctx().chatMetadata;
+    return !!(md && md[MODULE] && md[MODULE].on === true);
+}
+async function setRoomFlag(on, key) {
+    const c = ctx();
+    if (c.groupId || !key || key !== chatKey()) return; // never write into another chat
+    const md = c.chatMetadata;
+    if (!md || typeof md !== 'object') return;
+    if (on) md[MODULE] = { on: true, v: 1 };
+    else if (md[MODULE]) delete md[MODULE];
+    else return;
+    try {
+        if (typeof c.saveMetadata === 'function') await c.saveMetadata();
+        else c.saveMetadataDebounced?.();
+    } catch (e) {
+        console.error('[Double Text] metadata save', e);
+        toast('warning', 'saveFailed');
+    }
+}
+
+async function turnOn({ fromRoom = false } = {}) {
     if (state.on || state.busyToggle) return;
     const c = ctx();
-    if (c.groupId) { toast('info', 'groupOff'); return; }
-    if (!chatKey()) { toast('info', 'noChat'); return; }
+    if (c.groupId) { if (!fromRoom) toast('info', 'groupOff'); return; }
+    const key = chatKey();
+    if (!key) { if (!fromRoom) toast('info', 'noChat'); return; }
     state.busyToggle = true;
     try {
         await switchOn();
+        if (chatKey() !== key) { await restorePreset(); return; } // the chat changed while switching
         state.on = true;
         document.body.classList.add('dt-on');
+        applyLook();
         applyPrompt();
         scanChat(true);
         refreshUnread();
+        if (!fromRoom) await setRoomFlag(true, key);
     } finally {
         state.busyToggle = false;
         renderAll();
     }
 }
-async function turnOff({ keepQueue = false } = {}) {
+async function turnOff({ keepQueue = false, keepFlag = false } = {}) {
     if (!state.on || state.busyToggle) return;
     state.busyToggle = true;
     try {
+        const key = chatKey();
         state.on = false;
+        if (!keepFlag) await setRoomFlag(false, key);
         clearTimer();
         state.pendingFire = false;
         finishReveal();
         applyPrompt();
-        document.body.classList.remove('dt-on', 'dt-gen');
+        document.body.classList.remove('dt-on', 'dt-gen', 'dt-myav', 'dt-plain', 'dt-light', 'dt-dark');
         unwrapAll();
         if (!keepQueue) returnQueueToInput();
         state.queue = [];
@@ -250,6 +294,27 @@ async function turnOff({ keepQueue = false } = {}) {
     }
 }
 function toggleMode() { return state.on ? turnOff() : turnOn(); }
+
+// Messenger colors: follow how bright the SillyTavern theme's text is, unless picked.
+function themeIsDark() {
+    try {
+        const v = getComputedStyle(document.documentElement).getPropertyValue('--SmartThemeBodyColor').trim()
+            || getComputedStyle(document.body).color;
+        const m = v.match(/[\d.]+/g);
+        if (!m || m.length < 3) return true;
+        const [r, g, b] = m.slice(0, 3).map(Number);
+        return (0.299 * r + 0.587 * g + 0.114 * b) > 140; // light text means a dark theme
+    } catch { return true; }
+}
+function applyLook() {
+    const s = settings();
+    const b = document.body.classList;
+    const dark = s.scheme === 'dark' || (s.scheme !== 'light' && themeIsDark());
+    b.toggle('dt-dark', state.on && dark);
+    b.toggle('dt-light', state.on && !dark);
+    b.toggle('dt-myav', state.on && !!s.showMyAvatar);
+    b.toggle('dt-plain', state.on && !!s.plainBg);
+}
 
 // ---------- reply timer ----------
 function clearTimer() {
@@ -873,7 +938,8 @@ function setSetting(key, val) {
     s[key] = val;
     save();
     if (key === 'style') { applyPrompt(); scanChat(true); }
-    if (key === 'askNoInfo') applyPrompt();
+    if (key === 'askNoInfo' || key === 'situation') applyPrompt();
+    if (['scheme', 'showMyAvatar', 'plainBg'].includes(key)) { applyLook(); scanChat(true); }
     if (key === 'replyMode' && val === 'manual') clearTimer();
     renderAll();
 }
@@ -918,8 +984,12 @@ function buildModalBody() {
 
     return [
         modeRow,
+        section(t('situationName'), t('situationDesc'), seg('situation', [['keep', t('situationKeep')], ['texting', t('situationTexting')]])),
         section(t('styleName'), t('styleDesc'), seg('style', [['talk', t('styleTalk')], ['action', t('styleAction')]])),
         section(t('timingName'), t('waitDesc'), seg('replyMode', [['auto', t('timingAuto')], ['manual', t('timingManual')]]), waitRow),
+        section(t('schemeName'), null, seg('scheme', [['auto', t('schemeAuto')], ['light', t('schemeLight')], ['dark', t('schemeDark')]])),
+        section(t('myAvatarName'), null, seg('showMyAvatar', [[true, t('on')], [false, t('off')]])),
+        section(t('plainBgName'), t('plainBgDesc'), seg('plainBg', [[true, t('on')], [false, t('off')]])),
         section(t('askNoInfoName'), t('askNoInfoDesc'), seg('askNoInfo', [[false, t('off')], [true, t('on')]])),
         section(t('switchName'), switchDesc(), seg('switchKind', [['none', t('switchNone')], ['preset', t('switchPreset')], ['profile', t('switchProfile')]]), target),
         h('div', { class: 'dt-sec dt-sec-row' },
@@ -987,6 +1057,12 @@ function buildPanel() {
         reset.addEventListener('click', () => { s.prompts[key] = DEFAULT_PROMPTS[key]; ta.value = DEFAULT_PROMPTS[key]; save(); applyPrompt(); });
         return h('div', { class: 'dt-pblock' }, h('label', { text: label }), ta, reset);
     };
+    const boolBox = (key, label) => {
+        const cb = h('input', { type: 'checkbox' });
+        cb.checked = !!s[key];
+        cb.addEventListener('change', () => setSetting(key, cb.checked));
+        return h('label', { class: 'checkbox_label' }, cb, h('span', { text: label }));
+    };
     const noInfoBox = () => {
         const cb = h('input', { type: 'checkbox' });
         cb.checked = !!s.askNoInfo;
@@ -997,7 +1073,13 @@ function buildPanel() {
     root.replaceChildren(
         h('label', { class: 'checkbox_label' }, mode, h('span', { text: t('modeName') })),
         h('small', { class: 'dt-pdesc', text: t('modeDesc') }),
+        row(t('situationName'), select('situation', [['keep', t('situationKeep')], ['texting', t('situationTexting')]])),
         row(t('styleName'), select('style', [['talk', t('styleTalk')], ['action', t('styleAction')]])),
+        h('small', { class: 'dt-pdesc', text: t('styleDesc') }),
+        row(t('schemeName'), select('scheme', [['auto', t('schemeAuto')], ['light', t('schemeLight')], ['dark', t('schemeDark')]])),
+        boolBox('showMyAvatar', t('myAvatarName')),
+        boolBox('plainBg', t('plainBgName')),
+        h('small', { class: 'dt-pdesc', text: t('plainBgDesc') }),
         row(t('timingName'), select('replyMode', [['auto', t('timingAuto')], ['manual', t('timingManual')]])),
         row(`${t('waitName')} (${t('secUnit', { n: '' }).trim() || 's'})`, wait),
         row(t('paceName'), select('pace', [['slow', t('paceSlow')], ['normal', t('paceNormal')], ['fast', t('paceFast')]])),
@@ -1038,10 +1120,13 @@ async function onChatChanged() {
     clearTimer();
     state.pendingFire = false;
     finishReveal();
-    if (state.on) await turnOff({ keepQueue: true });
+    // Leaving: switch the look and preset back, but keep the room's own "on" flag.
+    if (state.on) await turnOff({ keepQueue: true, keepFlag: true });
     state.queue = [];
     state.queueChat = null;
     restorePendingForChat();
+    // Entering a room that had messenger mode on turns it back on.
+    if (roomFlag()) await turnOn({ fromRoom: true });
     renderAll();
 }
 
@@ -1101,6 +1186,7 @@ async function init() {
     window.addEventListener('resize', sizeModal);
     applyPrompt();
     if (settings().restore) await restorePreset();
+    if (roomFlag()) await turnOn({ fromRoom: true });
     renderAll();
 }
 
