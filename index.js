@@ -3,7 +3,7 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.8';
+const VERSION = '0.1.9';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
 const SETTINGS_VERSION = 3;
@@ -39,6 +39,7 @@ const DEFAULTS = {
     hideThinking: true,
     swipeShow: 'tidy',
     toggleSpot: 'input',
+    queueHintSeen: false,
     preset: '',
     profile: '',
     prompts: { talk: DEFAULT_PROMPTS.talk, action: DEFAULT_PROMPTS.action },
@@ -68,6 +69,8 @@ const state = {
     scanQueued: false,
     hangQueued: false,
     idleTimer: null,
+    bannerTimer: null,
+    away: null,
 };
 
 const ctx = () => globalThis.SillyTavern.getContext();
@@ -279,6 +282,7 @@ async function turnOn({ fromRoom = false } = {}) {
         applyLook();
         applyPrompt();
         scanChat(true);
+        refreshTexting();
         refreshUnread();
         if (!fromRoom) await setRoomFlag(true, key);
     } finally {
@@ -299,6 +303,7 @@ async function turnOff({ keepQueue = false, keepFlag = false } = {}) {
         applyPrompt();
         document.body.classList.remove('dt-on', 'dt-gen', 'dt-myav', 'dt-plain', 'dt-nothink', 'dt-swipe-tidy', 'dt-swipe-fold', 'dt-light', 'dt-dark', ...LOOK_CLASSES);
         unwrapAll();
+        refreshTexting();
         fixHangingAvatars();
         if (!keepQueue) returnQueueToInput();
         state.queue = [];
@@ -463,6 +468,7 @@ function onMessageReceived(id, type) {
             state.reveal = { id: Number(id), chat: chatKey(), shown: 1, count: 0 };
             const el = document.querySelector(`#chat .mes[mesid="${Number(id)}"]`);
             if (el) decorate(el, true);
+            if (type !== 'swipe' && type !== 'regenerate') noteReply(id);
         }
     } else if (msg.extra && msg.extra[MODULE]) {
         delete msg.extra[MODULE];
@@ -731,6 +737,8 @@ function unwrapAll() {
 function scanChat(force = false) {
     if (!state.on) return;
     document.querySelectorAll('#chat .mes').forEach(el => decorate(el, force));
+    refreshDays();
+    renderHead();
     refreshRuns();
 }
 // Messages that follow one from the same sender hide their avatar and name, like a messenger.
@@ -739,7 +747,8 @@ function refreshRuns() {
     document.querySelectorAll('#chat .mes').forEach((el) => {
         const sys = el.getAttribute('is_system') === 'true';
         const key = sys ? null : `${el.getAttribute('is_user')}|${el.getAttribute('ch_name') || ''}`;
-        el.classList.toggle('dt-cont', !!key && key === prev);
+        // A new day starts a new run (avatar and name again under the day line).
+        el.classList.toggle('dt-cont', !!key && key === prev && !el.classList.contains('dt-newday'));
         prev = key;
     });
     queueHangFix();
@@ -882,6 +891,226 @@ function keepBottom() {
     if (chatEl.scrollHeight - chatEl.scrollTop - chatEl.clientHeight < 220) chatEl.scrollTop = chatEl.scrollHeight;
 }
 
+// ---------- texting look (only with Situation: Texting) ----------
+// A header with the other side's avatar and name, a line between days, and a banner when a reply
+// arrives while the chat is not being watched. All of it is on screen only; nothing is saved.
+const isTexting = () => state.on && settings().situation === 'texting';
+
+function charInfo() {
+    const c = ctx();
+    const ch = c.characters?.[c.characterId];
+    // The last avatar shown in the chat follows per-chat pictures set by other extensions.
+    const shown = [...document.querySelectorAll('#chat .mes[is_user="false"]:not([is_system="true"]) .avatar img')].pop();
+    let src = shown?.getAttribute('src') || '';
+    if (!src && ch?.avatar) {
+        try { src = c.getThumbnailUrl?.('avatar', ch.avatar) || `/thumbnail?type=avatar&file=${encodeURIComponent(ch.avatar)}`; } catch { /* ignore */ }
+    }
+    return { name: String(ch?.name || ''), src };
+}
+
+function renderHead() {
+    let head = document.getElementById('dt_head');
+    if (!isTexting()) {
+        if (head) { head.remove(); headObserver?.disconnect(); }
+        setTopInset(0);
+        return;
+    }
+    const chatEl = document.getElementById('chat');
+    if (!chatEl?.parentElement) return;
+    if (!head) {
+        head = h('div', { id: 'dt_head' },
+            h('img', { class: 'dt-head-av', alt: '' }),
+            h('div', { class: 'dt-head-text' }, h('div', { class: 'dt-head-name' }), h('div', { class: 'dt-head-sub' })));
+        head.addEventListener('click', () => { chatEl.scrollTop = chatEl.scrollHeight; });
+    }
+    if (head.nextElementSibling !== chatEl) chatEl.parentElement.insertBefore(head, chatEl);
+    const { name, src } = charInfo();
+    const img = head.querySelector('.dt-head-av');
+    if (src && img.getAttribute('src') !== src) img.setAttribute('src', src);
+    img.style.display = src ? '' : 'none';
+    const nm = head.querySelector('.dt-head-name');
+    if (nm.textContent !== name) nm.textContent = name;
+    const sub = head.querySelector('.dt-head-sub');
+    if (sub.textContent !== t('headSub')) sub.textContent = t('headSub');
+    headObserver?.observe(head);
+    updateTopInset();
+}
+
+// The header's lower edge is shared with other extensions, so floating panels can stay below it:
+// CSS variable --dt-head-bottom on <html>, body class dt-head-on, and a "doubletext:inset" event.
+const headObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => updateTopInset()) : null;
+let lastInset = -1;
+function updateTopInset() {
+    const head = document.getElementById('dt_head');
+    const r = head?.getBoundingClientRect();
+    setTopInset(r && r.height ? Math.round(r.bottom) : 0);
+}
+function setTopInset(px) {
+    if (px === lastInset) return;
+    lastInset = px;
+    const root = document.documentElement;
+    if (px > 0) root.style.setProperty('--dt-head-bottom', `${px}px`); else root.style.removeProperty('--dt-head-bottom');
+    document.body.classList.toggle('dt-head-on', px > 0);
+    try { document.dispatchEvent(new CustomEvent('doubletext:inset', { detail: { top: px } })); } catch { /* ignore */ }
+}
+
+// Day lines: a message starts a new day when its date differs from the previous message's (chat data,
+// so messages that are not drawn yet still count).
+function dayOf(msg) {
+    try {
+        const m = ctx().timestampToMoment?.(msg?.send_date);
+        if (!m || !m.isValid?.()) return null;
+        return new Date(m.valueOf());
+    } catch { return null; }
+}
+function dayKey(d) { return d ? `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}` : ''; }
+function dayLabel(d) {
+    const opts = { month: 'long', day: 'numeric', weekday: 'long' };
+    if (d.getFullYear() !== new Date().getFullYear()) opts.year = 'numeric';
+    try { return d.toLocaleDateString(lang() === 'ko' ? 'ko-KR' : 'en-US', opts); } catch { return d.toDateString(); }
+}
+function refreshDays() {
+    const on = isTexting();
+    const chat = ctx().chat || [];
+    document.querySelectorAll('#chat .mes').forEach((el) => {
+        let label = '';
+        if (on && el.getAttribute('is_system') !== 'true') {
+            const id = Number(el.getAttribute('mesid'));
+            const d = dayOf(chat[id]);
+            if (d) {
+                let prev = null;
+                for (let i = id - 1; i >= 0; i--) {
+                    if (chat[i] && !chat[i].is_system) { prev = chat[i]; break; }
+                }
+                if (!prev || dayKey(dayOf(prev)) !== dayKey(d)) label = dayLabel(d);
+            }
+        }
+        let line = el.querySelector(':scope > .dt-day');
+        if (!label) {
+            if (line) line.remove();
+            el.classList.remove('dt-newday');
+            return;
+        }
+        if (!line) {
+            line = h('div', { class: 'dt-day', 'aria-hidden': 'true' }, h('span'));
+            el.prepend(line);
+        }
+        const span = line.firstElementChild;
+        if (span.textContent !== label) span.textContent = label;
+        el.classList.add('dt-newday');
+    });
+}
+
+// ---------- new-message banner ----------
+// Shown when a reply arrives while the chat is not being watched (scrolled up, a panel or window open),
+// or right after coming back to the page if it arrived while away. Swipe up or wait to close it.
+function chatWatched() {
+    const chatEl = document.getElementById('chat');
+    if (!chatEl) return false;
+    if (chatEl.scrollHeight - chatEl.scrollTop - chatEl.clientHeight > 300) return false;
+    if (document.getElementById('dt_modal')) return false;
+    const covering = document.querySelector('.drawer-content.openDrawer:not(.pinnedOpen), dialog[open], #character_popup[style*="flex"]');
+    return !covering;
+}
+function firstLine(id) {
+    const el = document.querySelector(`#chat .mes[mesid="${id}"] .dt-bubble:not(.dt-typing)`);
+    let text = el?.textContent || '';
+    if (!text.trim()) {
+        const raw = String(ctx().chat?.[id]?.mes || '');
+        text = raw.split(/\n\s*\n/).map(p => p.replace(/<[^>]*>/g, '').replace(/[*_~`]/g, '').trim()).find(Boolean) || '';
+    }
+    return text.replace(/\s+/g, ' ').trim();
+}
+function noteReply(id) {
+    if (!isTexting()) return;
+    const msg = ctx().chat?.[id];
+    if (!msg || msg.is_user || msg.is_system) return;
+    const item = { id: Number(id), chat: chatKey(), name: String(msg.name || '') };
+    if (document.hidden) {
+        state.away = state.away && state.away.chat === item.chat ? { ...item, count: state.away.count + 1 } : { ...item, count: 1 };
+        return;
+    }
+    // Wait a moment so the bubbles exist and the reader's scroll position has settled.
+    setTimeout(() => { if (!chatWatched()) showBanner(item, 0); }, 400);
+}
+function onVisibility() {
+    if (document.hidden) return;
+    const a = state.away;
+    state.away = null;
+    if (!a || !isTexting() || a.chat !== chatKey()) return;
+    setTimeout(() => showBanner(a, a.count), 300);
+}
+function showBanner(item, awayCount) {
+    if (!isTexting() || item.chat !== chatKey()) return;
+    hideBanner(true);
+    const { src } = charInfo();
+    const text = firstLine(item.id);
+    const banner = h('div', { id: 'dt_banner', role: 'status', 'aria-live': 'polite', tabindex: '0', title: t('bannerOpen') },
+        src ? h('img', { class: 'dt-banner-av', alt: '', src }) : null,
+        h('div', { class: 'dt-banner-body' },
+            h('div', { class: 'dt-banner-top' },
+                h('b', { text: item.name }),
+                h('span', { text: awayCount > 1 ? t('bannerAway', { n: awayCount }) : t('bannerNow') })),
+            h('div', { class: 'dt-banner-msg', text: text || '…' })));
+    bindBannerGestures(banner, item);
+    document.body.append(banner);
+    requestAnimationFrame(() => banner.classList.add('dt-in'));
+    armBannerTimer(4500);
+}
+function armBannerTimer(ms) {
+    if (state.bannerTimer) clearTimeout(state.bannerTimer);
+    state.bannerTimer = setTimeout(() => hideBanner(), ms);
+}
+function hideBanner(now = false) {
+    if (state.bannerTimer) clearTimeout(state.bannerTimer);
+    state.bannerTimer = null;
+    const b = document.getElementById('dt_banner');
+    if (!b) return;
+    if (now) { b.remove(); return; }
+    b.id = '';
+    b.classList.remove('dt-in');
+    b.classList.add('dt-out');
+    setTimeout(() => b.remove(), 260);
+}
+function bindBannerGestures(el, item) {
+    let startY = null;
+    let moved = 0;
+    const end = () => {
+        if (startY === null) return;
+        startY = null;
+        el.style.transform = '';
+        if (moved < -28) hideBanner();
+        else armBannerTimer(2500);
+    };
+    el.addEventListener('pointerdown', (e) => {
+        startY = e.clientY;
+        moved = 0;
+        if (state.bannerTimer) clearTimeout(state.bannerTimer);
+        try { el.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    });
+    el.addEventListener('pointermove', (e) => {
+        if (startY === null) return;
+        moved = Math.min(0, e.clientY - startY);
+        el.style.transform = `translate(-50%, ${moved}px)`;
+    });
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+    el.addEventListener('lostpointercapture', end);
+    el.addEventListener('click', () => {
+        if (moved < -8) return;
+        hideBanner();
+        const target = document.querySelector(`#chat .mes[mesid="${item.id}"]`);
+        if (target) target.scrollIntoView({ block: 'start' });
+        else { const c = document.getElementById('chat'); if (c) c.scrollTop = c.scrollHeight; }
+    });
+}
+function refreshTexting() {
+    document.body.classList.toggle('dt-texting', isTexting());
+    renderHead();
+    refreshDays();
+    if (!isTexting()) { hideBanner(true); state.away = null; }
+}
+
 // ---------- status bar above the input ----------
 function ensureBar() {
     let bar = document.getElementById('dt_bar');
@@ -946,7 +1175,7 @@ function updateCountdown() {
     el.textContent = t('waitAuto', { n });
 }
 
-// Button shown while the AI is replying, so messages can be lined up.
+// Button shown while the AI is replying, so messages can be lined up. It sits where the send button was.
 function renderQueueButton() {
     let btn = document.getElementById('dt_queue_send');
     const show = state.on && isGenerating();
@@ -956,8 +1185,14 @@ function renderQueueButton() {
     if (!right) return;
     btn = h('div', { id: 'dt_queue_send', class: 'fa-solid fa-paper-plane interactable', title: t('queuedNote'), 'aria-label': t('queuedNote'), role: 'button', tabindex: '0' });
     btn.addEventListener('mousedown', e => e.preventDefault()); // keep the keyboard open
-    btn.addEventListener('click', queueFromInput);
-    right.insertBefore(btn, right.firstChild);
+    btn.addEventListener('click', () => {
+        // The first time, say what this button does (it waits for the reply instead of sending now).
+        const st = settings();
+        if (!st.queueHintSeen) { st.queueHintSeen = true; save(); toast('info', 'queueHint'); }
+        queueFromInput();
+    });
+    // Same place as SillyTavern's own send button (the right end), so the thumb does not have to move.
+    right.append(btn);
 }
 
 // ---------- toggle button ----------
@@ -1231,6 +1466,7 @@ function mountPanel() {
 
 function renderAll() {
     ensureToggle();
+    refreshTexting();
     renderBar();
     refreshModal();
     buildPanel();
@@ -1305,6 +1541,8 @@ async function init() {
     watchGenerating();
     window.visualViewport?.addEventListener('resize', sizeModal);
     window.addEventListener('resize', sizeModal);
+    window.addEventListener('resize', updateTopInset);
+    document.addEventListener('visibilitychange', onVisibility);
     applyPrompt();
     if (settings().restore) await restorePreset();
     if (roomFlag()) await turnOn({ fromRoom: true });

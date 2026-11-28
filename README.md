@@ -14,7 +14,7 @@ Messenger-style chat for SillyTavern. Send several short messages in a row, and 
 - **Messages during a reply**: while the AI is replying, press the extra send button (or Enter on PC). The message waits as a dashed bubble and is sent when the reply is done.
 - **Tidy view**: your avatar and name show on the right (can be turned off), a run of messages shows the avatar and name once, and info blocks (status panels, small-text boxes) fold into one "📋 Info" line. Windows that other extensions draw inside a message (ones you can tap) stay as they are. Tap a bubble to show that message's buttons, extension icons and thinking box.
 - **Optional messenger preset**: you don't need a special preset. If you have one, messenger mode can switch to it (or to a connection profile) and switch back when turned off.
-- **Situation**: *As is* keeps the current scene (talking face to face is fine), *Texting* tells the AI you are messaging each other.
+- **Situation**: *As is* keeps the current scene (talking face to face is fine), *Texting* tells the AI you are messaging each other, and adds a contact header, a line between days, and a new-message banner when a reply arrives while you are not looking at the chat (swipe it up to close).
 - **Their replies**: 💬 Talk only, or 🎭 Talk + short actions. Actions show in gray on the side of whoever did them.
 
 Bubbles are display only. The saved chat text is never changed, so turning the extension off or removing it leaves your chat as it was.
@@ -87,7 +87,7 @@ See [LICENSE](LICENSE).
 
 - **메신저 모드**: 메뉴 버튼 옆 버튼 하나로 채팅이 말풍선 화면으로 바뀌어요. 방마다 켜 둔 걸 기억하고, 끄면 원래 화면으로 돌아와요.
 - **메신저 화면**: 켜 있는 동안 채팅 영역은 테마와 상관없이 확장의 색(자동/밝게/어둡게), 기본 고딕 글꼴, 선 없는 화면으로 바뀌어요. 어떤 테마든 메시지 배치는 같아요: 프사와 이름은 말풍선 위에 있고(설정에서 옆으로 바꿀 수 있어요), 묶음의 마지막 말풍선에는 작은 꼬리가 붙고, 메시지에 붙은 테마 장식(머리 띠, 스티커, 밑줄, 글자 그림자)은 켜 있는 동안 숨겨요. 프사 크기와 모양은 테마 그대로예요.
-- **상황**: "그대로"는 지금 장면을 이어가고(마주 보고 대화해도 돼요), "문자로 대화"는 메신저로 주고받는 상황이라고 AI에게 알려요.
+- **상황**: "그대로"는 지금 장면을 이어가고(마주 보고 대화해도 돼요), "문자로 대화"는 메신저로 주고받는 상황이라고 AI에게 알리고, 위쪽 이름 막대·날짜 줄과 채팅을 안 보고 있을 때 오는 새 메시지 알림을 띄워요(위로 밀면 닫혀요).
 - **연달아 보내기**: 평소처럼 보내면 돼요. AI는 메시지마다 답하지 않고 기다려요.
 - **한 번 생성, 여러 말풍선**: 몇 초 동안 조용하면(또는 **지금 답 받기**를 누르면) AI를 한 번만 불러요. 답은 빈 줄 기준으로 나뉘어 "입력 중" 표시와 함께 하나씩 도착해요. 채팅을 누르면 한꺼번에 보여요.
 - **읽음 "1"**: AI가 답을 쓰기 시작할 때까지 내 말풍선에 작은 "1"이 붙어요.
