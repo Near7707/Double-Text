@@ -3,12 +3,17 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.9';
+const VERSION = '0.1.10';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
-const SETTINGS_VERSION = 3;
+const SETTINGS_VERSION = 4;
 
 const DEFAULT_PROMPTS = {
+    talk: '[Chat-style reply: answer as {{char}} in short, natural chat messages. Put each message in its own paragraph, separated by a blank line. Let the moment decide how many messages and how long: a light reaction can be a single word or one line, and several messages are for when {{char}} has more to say. React to what {{user}} said, not to how long it was. Write only what {{char}} says: no narration, no actions. Keep the current scene and situation as they are.]',
+    action: '[Chat-style reply: answer as {{char}} in short, natural chat messages. Put each message in its own paragraph, separated by a blank line. Let the moment decide how many messages and how long: a light reaction can be a single word or one line, and several messages are for when {{char}} has more to say. React to what {{user}} said, not to how long it was. Write mostly what {{char}} says. You may add at most one very short action of {{char}} as its own paragraph, wrapped in *asterisks*. No other narration. Keep the current scene and situation as they are.]',
+};
+// Defaults of 0.1.2–0.1.9. Untouched copies are moved to the new wording.
+const V3_PROMPTS = {
     talk: '[Chat-style reply: answer as {{char}} in short, natural lines, like a messenger chat. Put each line in its own paragraph, separated by a blank line. Usually 1 to 4 lines. Write only what {{char}} says: no narration, no actions. Keep the current scene and situation as they are.]',
     action: '[Chat-style reply: answer as {{char}} in short, natural lines, like a messenger chat. Put each line in its own paragraph, separated by a blank line. Usually 1 to 4 lines. Write mostly what {{char}} says. You may add at most one very short action of {{char}} as its own paragraph, wrapped in *asterisks*. No other narration. Keep the current scene and situation as they are.]',
 };
@@ -17,7 +22,7 @@ const OLD_PROMPTS = {
     talk: '[Messenger chat: {{char}} and {{user}} are texting each other on a messaging app right now. Reply as {{char}} with short, natural text messages. Put each message in its own paragraph, separated by a blank line. Usually send 1 to 4 messages. Write only what {{char}} types: no narration, no actions, no descriptions.]',
     action: '[Messenger chat: {{char}} and {{user}} are texting each other on a messaging app right now. Reply as {{char}} with short, natural text messages. Put each message in its own paragraph, separated by a blank line. Usually send 1 to 4 messages. You may add at most one very short action as its own paragraph, wrapped in *asterisks*. No other narration.]',
 };
-const TEXTING_LINE = '[Situation: {{char}} and {{user}} are texting each other on a messaging app right now.]';
+const TEXTING_LINE = '[Situation: {{user}} is sending these messages from a phone messaging app, and {{char}} answers there too. Where the two of them are stays as the story says. If they happen to be together, {{char}} takes that in their own way, in character: going along with it, mentioning it lightly, teasing, or anything else that fits. Vary it and do not keep repeating the same reaction.]';
 
 const NO_INFO_LINE = '[Do not add status blocks, info panels, or any other extra sections. Only the text messages.]';
 
@@ -93,6 +98,11 @@ function settings() {
     if ((s.v ?? 1) < 3) {
         if (s.prompts.talk === OLD_PROMPTS.talk) s.prompts.talk = DEFAULT_PROMPTS.talk;
         if (s.prompts.action === OLD_PROMPTS.action) s.prompts.action = DEFAULT_PROMPTS.action;
+    }
+    // v3 -> v4: reply length follows the moment instead of "usually 1 to 4".
+    if ((s.v ?? 1) < 4) {
+        if (s.prompts.talk === V3_PROMPTS.talk) s.prompts.talk = DEFAULT_PROMPTS.talk;
+        if (s.prompts.action === V3_PROMPTS.action) s.prompts.action = DEFAULT_PROMPTS.action;
     }
     s.v = SETTINGS_VERSION;
     return s;
