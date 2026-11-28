@@ -40,6 +40,7 @@ https://github.com/Near7707/Double-Text
 |---|---|
 | Situation | As is / Texting |
 | Their replies | Talk only / Talk + short actions |
+| Date & time | Real time (default): when each message was sent. From info blocks: the story's date and time read from the reply's info block (for example "Date: 2031-05-02", "Time: 09:30"). If none is found, nothing is shown. |
 | Messenger colors | Auto / Light / Dark |
 | Avatar | Above bubbles (default): avatar and name on one line, bubbles below with more room. Beside bubbles: the avatar next to the run of bubbles. |
 | Show my avatar and name | On by default, on the right, once per run of messages |
@@ -133,6 +134,7 @@ https://github.com/Near7707/Double-Text
 
 ### 알아 두면 좋은 것
 
+- **날짜·시간** 설정을 "인포블럭에서"로 바꾸면, 말풍선 옆 시간과 날짜 줄이 실제 시간 대신 인포블럭 속 이야기 날짜·시간(예: "날짜: 2031-05-02", "시간: 09:30")을 따라가요. 못 찾으면 비워 둬요.
 - 프리셋이 길고 자세한 묘사를 요구하면 가끔 답이 길게 나올 수 있어요. 보통은 메신저 안내 문구가 이기지만 완전히 막지는 못해요.
 - "AI에게 인포블럭 빼 달라고 하기"는 토큰을 아껴 주지만, 인포블럭을 쓰라는 프리셋이나 인포블럭을 읽는 확장과 부딪힐 수 있어요.
 - 방마다 기억하는 건 그 채팅방 데이터에 확장 전용 표시 하나를 넣는 방식이에요(대화 내용은 안 건드려요). 이름을 바꾸거나 분기한 방도 이어지고, 그룹 채팅은 항상 꺼져 있어요.
