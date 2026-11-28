@@ -64,12 +64,22 @@ https://github.com/Near7707/Double-Text
 - If you use preset switching, entering a messenger chat switches the preset, and leaving it switches back.
 - If you change the preset yourself while messenger mode is on, turning it off leaves your choice alone.
 
+## About cost
+
+- Every AI call sends your preset, character card and chat history, just like normal RP. So one messenger turn costs about the same as one RP turn.
+- Replies are short, so getting the same amount of story takes more turns. Per word, messenger chat usually costs more.
+- Double Text calls the AI once for a whole run of your messages, not once per message. A longer wait time means fewer calls.
+- Short replies make the chat history grow slowly.
+- Often most of each call is the preset. Switching to a light messenger preset (**When turned on, switch to**) can cut the cost a lot.
+
 ## Good to know
 
 - While messenger mode holds a message, SillyTavern still sends its "generation started" event, so other extensions that react to that event may see a start without a reply.
 - Messages waiting during a reply are kept in this browser until they are sent. If you leave the chat, they are put back in the input box when you come back.
 - Theme decorations attached to the message row itself are hidden in messenger mode. Anything another extension draws on the row in the same way may be hidden too; turning messenger mode off brings it back.
 - Replies made in messenger mode are marked in the message's extra data so they can be shown as bubbles later. Older replies show as one bubble.
+- Right after you turn messenger mode off, recent history is short chat lines, so the next one or two RP replies may come out shorter than usual.
+- Messages waiting during a reply are remembered by the chat's name. If you rename the chat before they are sent, they are not put back in the input box.
 
 Tested with SillyTavern 1.19.1 (staging).
 
@@ -113,6 +123,14 @@ https://github.com/Near7707/Double-Text
 3. 메시지를 몇 개 보내요. 입력칸 위 막대에 남은 시간, **지금 답 받기**, **취소**가 보여요.
 4. 막대의 ⚙ 버튼으로 빠른 설정을 열어요. 전체 설정은 **확장 → Double Text**에도 있어요.
 
+### 비용에 대해
+
+- AI를 부를 때마다 프리셋, 캐릭터 카드, 대화 기록을 같이 보내요. 일반 RP와 같아서, 메신저 한 턴 비용은 RP 한 턴과 비슷해요.
+- 다만 답이 짧아서 같은 분량의 이야기를 받으려면 턴이 더 많이 필요해요. 그래서 글자당 비용은 보통 더 비싸요.
+- Double Text는 메시지를 여러 개 보내도 AI를 한 번만 불러요. 기다리는 시간을 길게 하면 부르는 횟수가 줄어요.
+- 답이 짧아서 대화 기록은 천천히 늘어나요.
+- 한 번 보낼 때 대부분을 프리셋이 차지하는 경우가 많아요. **켤 때 바꿀 것** 설정으로 가벼운 메신저 프리셋을 쓰면 비용을 많이 줄일 수 있어요.
+
 ### 알아 두면 좋은 것
 
 - 프리셋이 길고 자세한 묘사를 요구하면 가끔 답이 길게 나올 수 있어요. 보통은 메신저 안내 문구가 이기지만 완전히 막지는 못해요.
@@ -123,5 +141,8 @@ https://github.com/Near7707/Double-Text
 - 메시지를 붙잡아 두는 동안에도 실리태번은 "생성 시작" 알림을 보내요. 그 알림에 반응하는 다른 확장은 답 없는 시작을 받을 수 있어요.
 - 메시지 줄 자체에 붙은 테마 장식은 메신저 모드에서 숨겨요. 다른 확장이 같은 방식으로 메시지 줄에 그린 것도 같이 숨겨질 수 있어요. 메신저 모드를 끄면 돌아와요.
 - 답장 중에 기다리는 메시지는 보낼 때까지 이 브라우저에 보관돼요. 채팅방을 나갔다 돌아오면 입력칸으로 돌려놔요.
+- 답장 중에 기다리는 메시지는 채팅방 이름으로 기억해요. 보내기 전에 방 이름을 바꾸면 입력칸에 돌려놓지 못해요.
+- 메신저 모드를 끈 직후에는 최근 기록이 짧은 말투라서, RP 답이 1~2턴 정도 평소보다 짧게 나올 수 있어요.
+- 메신저 모드에서 만든 답에는 표시가 붙어서 나중에도 말풍선으로 보여요. 표시 없는 옛 답은 말풍선 하나로 보여요.
 
 실리태번 1.19.1(staging)에서 시험했어요.
