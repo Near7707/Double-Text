@@ -19,6 +19,15 @@ body {
     --dt-unread: #e8b04a;
     --dt-bar-bg: #22252b;
     --dt-bar-line: #30343c;
+    /* shape of the messenger look. A future style (skin) only needs to change these. */
+    --dt-font: system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif;
+    --dt-bubble-radius: 1.1em;
+    --dt-bubble-pad: 0.45em 0.8em;
+    --dt-bubble-gap: 4px;
+    --dt-avatar-gap: 8px;
+    --dt-row-pad: 6px 10px 2px;
+    --dt-name-size: 0.8em;
+    --dt-time-size: 0.72em;
 }
 body.dt-light {
     --dt-bg: #eef0f3;
@@ -49,16 +58,11 @@ body.dt-on #chat .mes {
     background: transparent !important;
     border: none !important;
     box-shadow: none !important;
-    padding-top: 2px;
-    padding-bottom: 2px;
 }
 body.dt-on #chat .mes .mes_timer,
 body.dt-on #chat .mes .tokenCounterDisplay,
-body.dt-on #chat .mes .mesIDDisplay {
-    display: none;
-}
-/* My messages: no avatar. Strong rules because many themes restyle avatars. */
-body.dt-on #chat .mes[is_user="true"] .mesAvatarWrapper {
+body.dt-on #chat .mes .mesIDDisplay,
+body.dt-on #chat .mes .timestamp {
     display: none !important;
 }
 /* Same sender again: keep the avatar's width for alignment, drop its height and the name row. */
@@ -83,18 +87,8 @@ body.dt-on #chat .mes:not(.dt-tools-open):not(:has(.edit_textarea)) .ch_name *:n
 body.dt-on #chat .mes.dt-tools-open .mes_buttons {
     display: flex !important;
 }
-body.dt-on #chat .mes[is_user="true"] .name_text,
-body.dt-on #chat .mes .timestamp {
-    display: none;
-}
-body.dt-on #chat .mes[is_user="true"] .mes_block {
-    align-items: flex-end;
-}
-body.dt-on #chat .mes.dt-cont {
-    padding-top: 0 !important;
-}
-body.dt-on #chat .mes .mes_text {
-    padding: 0;
+body.dt-on:not(.dt-myav) #chat .mes[is_user="true"] .name_text {
+    display: none !important;
 }
 
 /* ---------- messenger look: wins over the user's theme inside the chat only ---------- */
@@ -119,10 +113,10 @@ body.dt-on #chat .mes .mes_text,
 body.dt-on #chat .mes .mes_text :not(code):not(pre):not(kbd):not(samp),
 body.dt-on #chat .mes .name_text,
 body.dt-on #dt_bar {
-    font-family: system-ui, -apple-system, 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif !important;
+    font-family: var(--dt-font) !important;
 }
 body.dt-on #chat .mes .name_text {
-    font-size: 0.8em !important;
+    font-size: var(--dt-name-size) !important;
     font-weight: 500 !important;
     color: var(--dt-dim) !important;
 }
@@ -144,19 +138,151 @@ body.dt-on #chat .mes .dt-bubble em,
 body.dt-on #chat .mes .dt-bubble i {
     font-style: italic;
 }
-/* my avatar: on the right; later messages of a run keep its width but no height (see .dt-cont) */
-body.dt-on.dt-myav #chat .mes[is_user="true"] {
+/* ---------- message rows: in messenger mode Double Text lays them out itself ----------
+   Themes build a message in many ways (side by side, a floating avatar, a full-width header bar, a grid),
+   so the row, the avatar box and the bubble column are set here and the theme's boxes are flattened.
+   Avatar size and shape stay the theme's (avatar frame extensions measure them).
+   Body hooks for later styles: dt-skin-* (colors/shape variables), dt-lay-bubbles (this layout),
+   dt-av-top (avatar at the top of a same-sender run).
+   #chat#chat raises priority above theme rules that also use #chat. */
+body.dt-on #chat#chat .mes {
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    align-items: flex-start !important;
+    gap: var(--dt-avatar-gap) !important;
+    float: none !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: var(--dt-row-pad) !important;
+    border-radius: 0 !important;
+}
+body.dt-on #chat#chat .mes.dt-cont {
+    padding-top: 0 !important;
+}
+body.dt-on.dt-lay-bubbles.dt-myav #chat#chat .mes[is_user="true"] {
     flex-direction: row-reverse !important;
 }
-body.dt-on.dt-myav #chat .mes[is_user="true"] .mesAvatarWrapper {
+/* theme decorations on the row, the name line and the avatar box (tape, stickers, divider lines) */
+body.dt-on #chat#chat .mes::before,
+body.dt-on #chat#chat .mes::after,
+body.dt-on #chat#chat .mes .ch_name::before,
+body.dt-on #chat#chat .mes .ch_name::after,
+body.dt-on #chat#chat .mes .mesAvatarWrapper::before,
+body.dt-on #chat#chat .mes .mesAvatarWrapper::after {
+    content: none !important;
+    display: none !important;
+}
+/* the avatar box: only as wide as the avatar, no header-bar background or padding */
+body.dt-on #chat#chat .mes .mesAvatarWrapper {
+    display: none !important;
+    flex: 0 0 auto !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+}
+body.dt-on:not(.hideChatAvatars) #chat#chat .mes[is_user="false"] .mesAvatarWrapper,
+body.dt-on.dt-myav:not(.hideChatAvatars) #chat#chat .mes[is_user="true"] .mesAvatarWrapper {
     display: flex !important;
+}
+body.dt-on #chat#chat .mes .mesAvatarWrapper .avatar {
+    float: none !important;
+    flex: 0 0 auto !important;
+    margin: 0 !important;
+}
+/* several messages from the same sender: the avatar hangs down beside them instead of pushing the next one down
+   (index.js adds space under the run when the run is shorter than the avatar) */
+body.dt-on.dt-av-top #chat#chat .mes:not(.dt-cont):has(+ .mes.dt-cont) .mesAvatarWrapper {
+    height: 0 !important;
+    overflow: visible !important;
+}
+/* the bubble column: no theme padding, margins or reserved swipe space */
+body.dt-on #chat#chat .mes .mes_block {
+    display: block !important;
+    flex: 1 1 auto !important;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: none !important;
+    border: none !important;
+    box-shadow: none !important;
+}
+body.dt-on #chat#chat .mes.last_mes[is_user="false"] .mes_block {
+    padding-bottom: 26px !important;
+}
+body.dt-on #chat#chat .mes .ch_name {
+    min-height: 0 !important;
+    min-width: 0 !important;
+    margin: 0 0 3px !important;
+    padding: 0 !important;
+    background: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+}
+body.dt-on #chat#chat .mes .ch_name .flex-container {
+    min-width: 0 !important;
+}
+body.dt-on #chat#chat .mes .name_text {
+    width: auto !important;
+    max-width: 100% !important;
+    padding: 0 !important;
+    background: none !important;
+    clip-path: none !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    vertical-align: bottom;
+}
+body.dt-on #chat#chat .mes .mes_text {
+    margin: 0 !important;
+    padding: 0 !important;
+}
+body.dt-on #chat#chat .mes .dt-bubble p,
+body.dt-on #chat#chat .mes .dt-action p {
+    margin: 0 !important;
+}
+body.dt-on #chat#chat .mes .dt-bubble p + p {
+    margin-top: 0.6em !important;
+}
+/* my avatar on: my name shows too, on the first message of a run, on the right */
+body.dt-on.dt-myav #chat#chat .mes[is_user="true"]:not(.dt-cont) .ch_name {
+    display: flex !important;
+    flex-direction: row !important;
+    justify-content: flex-end !important;
+}
+body.dt-on.dt-myav #chat#chat .mes[is_user="true"]:not(.dt-cont) .ch_name > .flex-container,
+body.dt-on.dt-myav #chat#chat .mes[is_user="true"]:not(.dt-cont) .ch_name .alignItemsBaseline {
+    flex: 0 1 auto !important;
+    flex-direction: row !important;
+    justify-content: flex-end !important;
+}
+body.dt-on #chat#chat .mes[is_user="false"] .mes_block .ch_name .name_text,
+body.dt-on.dt-myav #chat#chat .mes[is_user="true"] .mes_block .ch_name .name_text {
+    display: inline-block !important;
+}
+/* SillyTavern puts the theme's text glow on every element; it blurs text on the messenger bubbles */
+body.dt-on #chat#chat .mes,
+body.dt-on #chat#chat .mes * {
+    text-shadow: none !important;
 }
 
 body.dt-on .dt-wrap {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 4px;
+    gap: var(--dt-bubble-gap);
     width: 100%;
 }
 body.dt-on .mes[is_user="true"] .dt-wrap {
@@ -179,8 +305,8 @@ body.dt-on .mes[is_user="true"] .dt-wrap {
 .dt-bubble {
     max-width: min(78%, 36em);
     box-sizing: border-box;
-    padding: 0.45em 0.8em;
-    border-radius: 1.1em;
+    padding: var(--dt-bubble-pad);
+    border-radius: var(--dt-bubble-radius);
     line-height: 1.45;
     overflow-wrap: anywhere;
     background: var(--dt-ai-bg);
@@ -276,7 +402,7 @@ body.dt-on #chat .mes[is_user="false"]:has(+ .mes[is_user="false"]) .dt-time {
 
 .dt-time {
     flex: none;
-    font-size: 0.72em;
+    font-size: var(--dt-time-size);
     color: var(--dt-dim);
     white-space: nowrap;
 }

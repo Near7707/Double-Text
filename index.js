@@ -3,7 +3,7 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.2';
+const VERSION = '0.1.3';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
 const SETTINGS_VERSION = 3;
@@ -61,6 +61,7 @@ const state = {
     reveal: null,
     revealTimer: null,
     scanQueued: false,
+    hangQueued: false,
     idleTimer: null,
 };
 
@@ -283,8 +284,9 @@ async function turnOff({ keepQueue = false, keepFlag = false } = {}) {
         state.pendingFire = false;
         finishReveal();
         applyPrompt();
-        document.body.classList.remove('dt-on', 'dt-gen', 'dt-myav', 'dt-plain', 'dt-light', 'dt-dark');
+        document.body.classList.remove('dt-on', 'dt-gen', 'dt-myav', 'dt-plain', 'dt-light', 'dt-dark', ...LOOK_CLASSES);
         unwrapAll();
+        fixHangingAvatars();
         if (!keepQueue) returnQueueToInput();
         state.queue = [];
         await restorePreset();
@@ -314,7 +316,10 @@ function applyLook() {
     b.toggle('dt-light', state.on && !dark);
     b.toggle('dt-myav', state.on && !!s.showMyAvatar);
     b.toggle('dt-plain', state.on && !!s.plainBg);
+    // Hooks for later styles: the current one is the basic skin, bubble layout, avatar at the top of a run.
+    for (const c of LOOK_CLASSES) b.toggle(c, state.on);
 }
+const LOOK_CLASSES = ['dt-skin-basic', 'dt-lay-bubbles', 'dt-av-top'];
 
 // ---------- reply timer ----------
 function clearTimer() {
@@ -701,6 +706,45 @@ function refreshRuns() {
         el.classList.toggle('dt-cont', !!key && key === prev);
         prev = key;
     });
+    queueHangFix();
+}
+// A same-sender run shows its avatar hanging beside the bubbles (style.css). When the run is shorter than the
+// avatar, space goes under the run's last message so the avatar never covers the next sender's message.
+const hangObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => queueHangFix()) : null;
+const hangWatched = new WeakSet();
+function queueHangFix() {
+    if (state.hangQueued) return;
+    state.hangQueued = true;
+    requestAnimationFrame(() => {
+        state.hangQueued = false;
+        fixHangingAvatars();
+    });
+}
+function fixHangingAvatars() {
+    try {
+        document.querySelectorAll('#chat .mes[data-dt-hang]').forEach((el) => {
+            el.style.removeProperty('margin-bottom');
+            el.removeAttribute('data-dt-hang');
+        });
+        if (!state.on) return;
+        for (const start of document.querySelectorAll('#chat .mes:not(.dt-cont)')) {
+            let end = start;
+            while (end.nextElementSibling?.matches('.mes.dt-cont')) end = end.nextElementSibling;
+            if (end === start) continue;
+            for (const el of [start, end]) {
+                if (hangObserver && !hangWatched.has(el)) { hangWatched.add(el); hangObserver.observe(el); }
+            }
+            const av = start.querySelector('.mesAvatarWrapper .avatar');
+            if (!av || !av.getClientRects().length) continue;
+            const over = av.getBoundingClientRect().bottom - end.getBoundingClientRect().bottom;
+            if (over > 0.5) {
+                end.style.setProperty('margin-bottom', `${Math.ceil(over)}px`, 'important');
+                end.setAttribute('data-dt-hang', '');
+            }
+        }
+    } catch (e) {
+        console.error('[Double Text] avatar spacing', e);
+    }
 }
 function onChatClick(e) {
     if (state.reveal) finishReveal();
