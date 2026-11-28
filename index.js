@@ -3,7 +3,7 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.7';
+const VERSION = '0.1.8';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
 const SETTINGS_VERSION = 3;

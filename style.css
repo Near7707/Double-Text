@@ -188,8 +188,11 @@ body.dt-on #chat#chat .mes::before,
 body.dt-on #chat#chat .mes::after,
 body.dt-on #chat#chat .mes .ch_name::before,
 body.dt-on #chat#chat .mes .ch_name::after,
-body.dt-on #chat#chat .mes .mesAvatarWrapper::before,
-body.dt-on #chat#chat .mes .mesAvatarWrapper::after {
+/* an avatar frame drawn by another extension on the avatar box (Facets) stays */
+body.dt-on #chat#chat .mes .mesAvatarWrapper:not(:has(img[data-facets-frame]))::before,
+body.dt-on #chat#chat .mes .mesAvatarWrapper:not(:has(img[data-facets-frame]))::after,
+body.dt-on.hideChatAvatars #chat#chat .mes .mesAvatarWrapper::before,
+body.dt-on.hideChatAvatars #chat#chat .mes .mesAvatarWrapper::after {
     content: none !important;
     display: none !important;
 }
@@ -348,6 +351,21 @@ body.dt-on.dt-av-above.dt-myav.hideChatAvatars #chat#chat .mes[is_user="true"]:n
 body.dt-on.dt-av-above.hideChatAvatars #chat#chat .mes .mesAvatarWrapper .avatar {
     display: none !important;
 }
+/* the name sits outside the avatar box, so the box is only as big as the picture
+   and frames drawn around the box by other extensions stay on the picture */
+body.dt-on.dt-av-above:not(.hideChatAvatars) #chat#chat .mes .mesAvatarWrapper {
+    position: relative !important;
+}
+body.dt-on.dt-av-above:not(.hideChatAvatars) #chat#chat .mes .dt-avname {
+    position: absolute;
+    bottom: 0;
+    left: calc(100% + 6px);
+}
+body.dt-on.dt-av-above:not(.hideChatAvatars) #chat#chat .mes[is_user="true"] .dt-avname {
+    left: auto;
+    right: calc(100% + 6px);
+    text-align: right;
+}
 body.dt-on.dt-av-above #chat#chat .mes .dt-avname {
     display: block;
     min-width: 0;
@@ -431,6 +449,21 @@ body.dt-tail #chat .mes:not(:has(+ .mes.dt-cont)) .dt-row:has(> .dt-bubble):not(
     width: 14px;
     height: 16px;
     background: var(--dt-ai-bg);
+    clip-path: path('M7 0 C7 9 5 13 0 16 L14 16 L14 0 Z');
+    pointer-events: none;
+}
+/* the other side's bubble has a thin border, so its tail gets one too */
+body.dt-tail #chat .mes[is_user="false"]:not(:has(+ .mes.dt-cont)) .dt-row:has(> .dt-bubble):not(:has(~ .dt-row > .dt-bubble)) > .dt-bubble::after {
+    bottom: 0;
+}
+body.dt-tail #chat .mes[is_user="false"]:not(:has(+ .mes.dt-cont)) .dt-row:has(> .dt-bubble):not(:has(~ .dt-row > .dt-bubble)) > .dt-bubble::before {
+    content: "";
+    position: absolute;
+    bottom: -1px;
+    left: -8px;
+    width: 14px;
+    height: 16px;
+    background: var(--dt-ai-border);
     clip-path: path('M7 0 C7 9 5 13 0 16 L14 16 L14 0 Z');
     pointer-events: none;
 }
