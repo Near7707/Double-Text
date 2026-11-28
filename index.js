@@ -3,7 +3,7 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.11';
+const VERSION = '0.1.12';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
 const SETTINGS_VERSION = 4;
@@ -272,6 +272,8 @@ async function setRoomFlag(on, key) {
     if (c.groupId || !key || key !== chatKey()) return; // never write into another chat
     const md = c.chatMetadata;
     if (!md || typeof md !== 'object') return;
+    // the same chat can be reopening (A→B→A): the page is still empty then, and saving it would write an empty chat
+    if (!Array.isArray(c.chat) || !c.chat.length || !md.integrity) return;
     if (on) md[MODULE] = { on: true, v: 1 };
     else if (md[MODULE]) delete md[MODULE];
     else return;
