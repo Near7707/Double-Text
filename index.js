@@ -1,0 +1,1030 @@
+// Double Text — messenger-style chat for SillyTavern.
+// Send several short messages, get one reply split into bubbles.
+import { STRINGS } from './i18n.js';
+
+const MODULE = 'double_text';
+const VERSION = '0.1.0';
+const PROMPT_KEY = 'double_text_instruction';
+const PENDING_KEY = 'double_text_pending_v1';
+const SETTINGS_VERSION = 1;
+
+const DEFAULT_PROMPTS = {
+    talk: '[Messenger chat: {{char}} and {{user}} are texting each other on a messaging app right now. Reply as {{char}} with short, natural text messages. Put each message in its own paragraph, separated by a blank line. Usually send 1 to 4 messages. Write only what {{char}} types: no narration, no actions, no descriptions.]',
+    action: '[Messenger chat: {{char}} and {{user}} are texting each other on a messaging app right now. Reply as {{char}} with short, natural text messages. Put each message in its own paragraph, separated by a blank line. Usually send 1 to 4 messages. You may add at most one very short action as its own paragraph, wrapped in *asterisks*. No other narration.]',
+};
+
+const DEFAULTS = {
+    v: SETTINGS_VERSION,
+    lang: 'auto',
+    replyMode: 'auto',
+    waitSec: 8,
+    pace: 'normal',
+    style: 'talk',
+    switchKind: 'preset',
+    preset: '',
+    profile: '',
+    prompts: { talk: DEFAULT_PROMPTS.talk, action: DEFAULT_PROMPTS.action },
+    restore: null,
+};
+
+const INLINE_TAGS = new Set(['A', 'ABBR', 'B', 'BDI', 'BDO', 'BR', 'CITE', 'CODE', 'DEL', 'DFN', 'EM', 'FONT', 'I', 'IMG', 'INS', 'KBD', 'MARK', 'Q', 'S', 'SAMP', 'SMALL', 'SPAN', 'STRONG', 'SUB', 'SUP', 'TIME', 'U', 'VAR', 'WBR']);
+const PACE_MS = { slow: { base: 1100, per: 45, max: 3200 }, normal: { base: 700, per: 30, max: 2200 }, fast: { base: 350, per: 15, max: 1100 } };
+
+const state = {
+    ready: false,
+    on: false,
+    busyToggle: false,
+    timer: null,
+    timerEnd: 0,
+    timerChat: null,
+    pendingFire: false,
+    ownGen: false,
+    sentFlag: false,
+    lastGen: { messenger: false },
+    draft: null,
+    queue: [],
+    queueChat: null,
+    flushing: false,
+    reveal: null,
+    revealTimer: null,
+    scanQueued: false,
+    idleTimer: null,
+};
+
+const ctx = () => globalThis.SillyTavern.getContext();
+
+// ---------- settings ----------
+function settings() {
+    const all = ctx().extensionSettings;
+    if (!all[MODULE] || typeof all[MODULE] !== 'object') all[MODULE] = {};
+    const s = all[MODULE];
+    for (const [k, v] of Object.entries(DEFAULTS)) {
+        if (s[k] === undefined) s[k] = (v && typeof v === 'object') ? structuredClone(v) : v;
+    }
+    if (!s.prompts || typeof s.prompts !== 'object') s.prompts = structuredClone(DEFAULTS.prompts);
+    if (typeof s.prompts.talk !== 'string') s.prompts.talk = DEFAULT_PROMPTS.talk;
+    if (typeof s.prompts.action !== 'string') s.prompts.action = DEFAULT_PROMPTS.action;
+    s.waitSec = Math.min(30, Math.max(3, Number(s.waitSec) || 8));
+    s.v = SETTINGS_VERSION;
+    return s;
+}
+function save() { ctx().saveSettingsDebounced(); }
+
+// ---------- language ----------
+function lang() {
+    const s = settings();
+    if (s.lang === 'en' || s.lang === 'ko') return s.lang;
+    let loc = '';
+    try { loc = String(ctx().getCurrentLocale?.() || localStorage.getItem('language') || ''); } catch { /* ignore */ }
+    return loc.toLowerCase().startsWith('ko') ? 'ko' : 'en';
+}
+function t(key, vars) {
+    let str = STRINGS[lang()]?.[key] ?? STRINGS.en[key] ?? key;
+    if (vars) for (const [k, v] of Object.entries(vars)) str = str.split(`{${k}}`).join(String(v));
+    return str;
+}
+function toast(kind, key, vars) {
+    try { globalThis.toastr?.[kind]?.(t(key, vars), 'Double Text'); } catch { /* ignore */ }
+}
+
+// ---------- small helpers ----------
+function h(tag, attrs = {}, ...children) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+        if (v === undefined || v === null || v === false) continue;
+        if (k === 'class') el.className = v;
+        else if (k === 'text') el.textContent = v;
+        else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
+        else el.setAttribute(k, v === true ? '' : v);
+    }
+    for (const c of children.flat()) if (c !== null && c !== undefined && c !== false) el.append(c);
+    return el;
+}
+const textarea = () => /** @type {HTMLTextAreaElement|null} */ (document.getElementById('send_textarea'));
+const isGenerating = () => document.body.dataset.generating === 'true';
+
+function chatKey() {
+    const c = ctx();
+    const chatId = c.getCurrentChatId?.();
+    if (!chatId) return null;
+    if (c.groupId) return `g:${c.groupId}:${chatId}`;
+    if (c.characterId === undefined || c.characterId === null) return null;
+    const ch = c.characters?.[c.characterId];
+    return `c:${ch?.avatar ?? ''}:${chatId}`;
+}
+function lastMessage() {
+    const chat = ctx().chat || [];
+    return chat.length ? chat[chat.length - 1] : null;
+}
+function lastIsUser() {
+    const m = lastMessage();
+    return !!(m && m.is_user && !m.is_system);
+}
+function inputEvent(el) { el.dispatchEvent(new Event('input', { bubbles: true })); }
+
+// ---------- AI instruction ----------
+function applyPrompt() {
+    const c = ctx();
+    const s = settings();
+    const text = state.on ? (s.style === 'action' ? s.prompts.action : s.prompts.talk) : '';
+    try { c.setExtensionPrompt(PROMPT_KEY, text, 1, 0, false, 0); } catch (e) { console.error('[Double Text] prompt', e); }
+}
+
+// ---------- preset / profile switching ----------
+function escapeArg(s) { return String(s).replace(/[\\|{}]/g, m => '\\' + m); }
+
+function profileNames() {
+    const cm = ctx().extensionSettings?.connectionManager;
+    return Array.isArray(cm?.profiles) ? cm.profiles.map(p => p.name).filter(Boolean) : [];
+}
+function presetNames() {
+    try { return ctx().getPresetManager()?.getAllPresets() ?? []; } catch { return []; }
+}
+async function currentName(kind) {
+    const c = ctx();
+    if (kind === 'preset') return c.getPresetManager()?.getSelectedPresetName() ?? null;
+    if (kind === 'profile') {
+        const r = await c.executeSlashCommandsWithOptions('/profile', { handleParserErrors: false, handleExecutionErrors: true });
+        return r?.pipe ?? null;
+    }
+    return null;
+}
+async function switchTo(kind, name) {
+    const c = ctx();
+    if (kind === 'preset') {
+        const pm = c.getPresetManager();
+        const value = pm?.findPreset(name);
+        if (value === undefined || value === null) return false;
+        await pm.selectPreset(value);
+        return pm.getSelectedPresetName() === name;
+    }
+    if (kind === 'profile') {
+        if (name !== '<None>' && !profileNames().includes(name)) return false;
+        await c.executeSlashCommandsWithOptions(`/profile await=true ${escapeArg(name)}`, { handleParserErrors: false, handleExecutionErrors: true });
+        return (await currentName('profile')) === name;
+    }
+    return false;
+}
+async function switchOn() {
+    const s = settings();
+    const kind = s.switchKind;
+    const target = kind === 'preset' ? s.preset : kind === 'profile' ? s.profile : '';
+    if (kind === 'none' || !target) return;
+    try {
+        const cur = await currentName(kind);
+        if (cur === target) return;
+        const ok = await switchTo(kind, target);
+        if (!ok) {
+            toast('warning', kind === 'preset' ? 'presetMissing' : 'profileMissing', { name: target });
+            return;
+        }
+        s.restore = { kind, name: cur ?? '', target };
+        save();
+    } catch (e) {
+        console.error('[Double Text] switch', e);
+        toast('warning', 'switchFailed');
+    }
+}
+async function restorePreset() {
+    const s = settings();
+    const r = s.restore;
+    if (!r) return;
+    try {
+        const cur = await currentName(r.kind);
+        if (cur === r.target && r.name) {
+            const ok = await switchTo(r.kind, r.name);
+            if (!ok) toast('warning', 'restoreFailed', { name: r.name });
+        } else if (cur !== r.name) {
+            toast('info', 'restoreSkipped');
+        }
+    } catch (e) {
+        console.error('[Double Text] restore', e);
+        toast('warning', 'restoreFailed', { name: r.name });
+    }
+    s.restore = null;
+    save();
+}
+
+// ---------- mode on / off ----------
+async function turnOn() {
+    if (state.on || state.busyToggle) return;
+    const c = ctx();
+    if (c.groupId) { toast('info', 'groupOff'); return; }
+    if (!chatKey()) { toast('info', 'noChat'); return; }
+    state.busyToggle = true;
+    try {
+        await switchOn();
+        state.on = true;
+        document.body.classList.add('dt-on');
+        applyPrompt();
+        scanChat(true);
+        refreshUnread();
+    } finally {
+        state.busyToggle = false;
+        renderAll();
+    }
+}
+async function turnOff({ keepQueue = false } = {}) {
+    if (!state.on || state.busyToggle) return;
+    state.busyToggle = true;
+    try {
+        state.on = false;
+        clearTimer();
+        state.pendingFire = false;
+        finishReveal();
+        applyPrompt();
+        document.body.classList.remove('dt-on', 'dt-gen');
+        unwrapAll();
+        if (!keepQueue) returnQueueToInput();
+        state.queue = [];
+        await restorePreset();
+    } finally {
+        state.busyToggle = false;
+        renderAll();
+    }
+}
+function toggleMode() { return state.on ? turnOff() : turnOn(); }
+
+// ---------- reply timer ----------
+function clearTimer() {
+    if (state.timer) clearInterval(state.timer);
+    state.timer = null;
+    state.timerEnd = 0;
+    state.timerChat = null;
+}
+function startTimer() {
+    clearTimer();
+    state.timerChat = chatKey();
+    state.timerEnd = Date.now() + settings().waitSec * 1000;
+    state.timer = setInterval(() => {
+        if (Date.now() >= state.timerEnd) {
+            const chat = state.timerChat;
+            clearTimer();
+            if (state.on && chat === chatKey()) requestReply();
+            renderBar();
+        } else {
+            updateCountdown();
+        }
+    }, 250);
+}
+function onHeld() {
+    clearTimer();
+    if (settings().replyMode === 'auto') startTimer();
+    renderBar();
+    refreshUnread();
+}
+
+function stashDraft() {
+    const ta = textarea();
+    if (!ta) return;
+    state.draft = ta.value;
+    ta.value = '';
+}
+function restoreDraft() {
+    if (state.draft === null) return;
+    const d = state.draft;
+    state.draft = null;
+    const ta = textarea();
+    if (!ta || !d) return;
+    ta.value = ta.value ? `${d}\n${ta.value}` : d;
+    inputEvent(ta);
+}
+
+async function requestReply() {
+    if (!state.on || !lastIsUser()) { renderBar(); return; }
+    if (isGenerating() || state.flushing) {
+        state.pendingFire = true;
+        toast('info', 'busyWait');
+        return;
+    }
+    clearTimer();
+    state.ownGen = true;
+    stashDraft();
+    try {
+        await ctx().generate('normal', { automatic_trigger: true });
+    } catch (e) {
+        console.error('[Double Text] generate', e);
+    } finally {
+        state.ownGen = false;
+        restoreDraft();
+        renderBar();
+    }
+}
+
+// ---------- generation hooks ----------
+// Official interceptor: runs after the user message is saved, before the request.
+globalThis.doubleTextInterceptor = async function (_chat, _contextSize, abort, type) {
+    try {
+        if (type === 'quiet') return;
+        if (state.ownGen) {
+            state.ownGen = false;
+            restoreDraft();
+            markGenActive(type);
+            return;
+        }
+        const normal = type === undefined || type === null || type === '' || type === 'normal';
+        if (state.on && normal && state.sentFlag) {
+            state.sentFlag = false;
+            abort(true);
+            onHeld();
+            return;
+        }
+        state.sentFlag = false;
+        markGenActive(type);
+    } catch (e) {
+        console.error('[Double Text] interceptor', e);
+    }
+};
+
+function markGenActive(type) {
+    if (!state.on || type === 'impersonate') return;
+    finishReveal();
+    document.body.classList.add('dt-gen');
+    renderBar();
+}
+
+function onGenerationStarted(type, _opts, dryRun) {
+    if (dryRun || type === 'quiet') return;
+    state.sentFlag = false;
+    if (type !== 'impersonate') {
+        state.lastGen = { messenger: state.on };
+        clearTimer();
+    }
+}
+function onMessageSent() { state.sentFlag = true; }
+
+function onMessageReceived(id, type) {
+    const msg = ctx().chat?.[id];
+    if (!msg || msg.is_user || msg.is_system) return;
+    if (!(type === undefined || type === null || type === '' || ['normal', 'swipe', 'regenerate'].includes(type))) return;
+    // The reply is done: stop hiding the streamed text so it can be split right away.
+    document.body.classList.remove('dt-gen');
+    if (state.lastGen.messenger) {
+        if (!msg.extra || typeof msg.extra !== 'object') msg.extra = {};
+        msg.extra[MODULE] = { v: 1 };
+        if (state.on) {
+            state.reveal = { id: Number(id), chat: chatKey(), shown: 1, count: 0 };
+            const el = document.querySelector(`#chat .mes[mesid="${Number(id)}"]`);
+            if (el) decorate(el, true);
+        }
+    } else if (msg.extra && msg.extra[MODULE]) {
+        delete msg.extra[MODULE];
+    }
+}
+function onCharacterRendered(id) {
+    if (!state.on) return;
+    const el = document.querySelector(`#chat .mes[mesid="${Number(id)}"]`);
+    if (el) decorate(el, true);
+    if (state.reveal && state.reveal.id === Number(id)) startReveal();
+    refreshUnread();
+}
+
+function watchGenerating() {
+    new MutationObserver(() => {
+        if (state.idleTimer) clearTimeout(state.idleTimer);
+        if (isGenerating()) { renderBar(); return; }
+        state.idleTimer = setTimeout(onIdle, 300);
+    }).observe(document.body, { attributes: true, attributeFilter: ['data-generating'] });
+}
+async function onIdle() {
+    if (isGenerating()) return;
+    document.body.classList.remove('dt-gen');
+    if (state.on) {
+        scanChat();
+        refreshUnread();
+        if (state.queue.length && state.queueChat === chatKey()) await flushQueue();
+        if (state.pendingFire) {
+            state.pendingFire = false;
+            requestReply();
+        }
+    }
+    renderBar();
+}
+
+// ---------- messages sent while the AI is replying ----------
+function loadPending() {
+    try { return JSON.parse(localStorage.getItem(PENDING_KEY) || '{}') || {}; } catch { return {}; }
+}
+function savePending(map) {
+    try {
+        if (Object.keys(map).length) localStorage.setItem(PENDING_KEY, JSON.stringify(map));
+        else localStorage.removeItem(PENDING_KEY);
+    } catch (e) { console.error('[Double Text] pending save', e); }
+}
+function persistQueue() {
+    const map = loadPending();
+    if (state.queueChat) {
+        if (state.queue.length) map[state.queueChat] = state.queue.slice();
+        else delete map[state.queueChat];
+    }
+    savePending(map);
+}
+function queueFromInput() {
+    const ta = textarea();
+    if (!ta || !ta.value.trim()) return;
+    const key = chatKey();
+    if (!key) return;
+    if (state.queueChat && state.queueChat !== key) state.queue = [];
+    state.queueChat = key;
+    state.queue.push(ta.value);
+    ta.value = '';
+    inputEvent(ta);
+    persistQueue();
+    renderBar();
+    ta.focus();
+}
+function removeQueued(index) {
+    state.queue.splice(index, 1);
+    persistQueue();
+    renderBar();
+}
+function returnQueueToInput() {
+    if (!state.queue.length) return;
+    const ta = textarea();
+    const text = state.queue.join('\n');
+    if (ta) {
+        ta.value = ta.value ? `${ta.value}\n${text}` : text;
+        inputEvent(ta);
+    }
+    state.queue = [];
+    persistQueue();
+}
+async function flushQueue() {
+    if (state.flushing || !state.on) return;
+    const key = chatKey();
+    if (!key || key !== state.queueChat) return;
+    state.flushing = true;
+    stashDraft();
+    try {
+        while (state.queue.length && state.on && chatKey() === key && !isGenerating()) {
+            const item = state.queue.shift();
+            persistQueue();
+            const ta = textarea();
+            if (!ta) { state.queue.unshift(item); break; }
+            ta.value = item;
+            inputEvent(ta);
+            await ctx().generate();
+        }
+    } catch (e) {
+        console.error('[Double Text] flush', e);
+    } finally {
+        persistQueue();
+        restoreDraft();
+        state.flushing = false;
+        renderBar();
+    }
+}
+function restorePendingForChat() {
+    const key = chatKey();
+    if (!key) return;
+    const map = loadPending();
+    const items = map[key];
+    if (!Array.isArray(items) || !items.length) return;
+    const ta = textarea();
+    if (!ta) return;
+    const text = items.join('\n');
+    ta.value = ta.value ? `${ta.value}\n${text}` : text;
+    inputEvent(ta);
+    delete map[key];
+    savePending(map);
+    toast('info', 'pendingRestored');
+}
+
+// ---------- bubble rendering (display only; saved text is never changed) ----------
+function isBlockNode(n) { return n.nodeType === 1 && !INLINE_TAGS.has(n.tagName); }
+function isBlankNode(n) {
+    if (n.nodeType === 3) return !n.textContent.trim();
+    return n.nodeType === 1 && n.tagName === 'BR';
+}
+function isActionGroup(nodes) {
+    if (nodes.length !== 1 || nodes[0].nodeType !== 1 || nodes[0].tagName !== 'P') return false;
+    const kids = [...nodes[0].childNodes].filter(n => !isBlankNode(n));
+    if (kids.length !== 1) return false;
+    const k = kids[0];
+    if (k.nodeType !== 1 || !(k.tagName === 'EM' || k.tagName === 'I')) return false;
+    const len = k.textContent.trim().length;
+    return len > 0 && len <= 160;
+}
+function formatTime(msg) {
+    try {
+        const m = ctx().timestampToMoment?.(msg.send_date);
+        return m && m.isValid?.() ? m.format('LT') : '';
+    } catch { return ''; }
+}
+function shouldSkip(mesEl) {
+    if (mesEl.querySelector('.edit_textarea')) return true;
+    if (document.body.classList.contains('dt-gen') && mesEl.classList.contains('last_mes') && mesEl.getAttribute('is_user') !== 'true') return true;
+    return false;
+}
+
+function decorate(mesEl, force = false) {
+    try {
+        const id = Number(mesEl.getAttribute('mesid'));
+        const msg = ctx().chat?.[id];
+        const text = mesEl.querySelector('.mes_text');
+        if (!msg || !text || msg.is_system || shouldSkip(mesEl)) return;
+        const split = !!(msg.is_user || msg.extra?.[MODULE]);
+        const actions = msg.is_user || (split && settings().style === 'action');
+        const sig = `${split ? 's' : 'w'}${actions ? 'a' : 'n'}${msg.is_user ? 'u' : 'c'}`;
+        const existing = text.querySelector(':scope > .dt-wrap');
+        if (existing && !force && existing.dataset.sig === sig) { applyReveal(mesEl); return; }
+        if (existing) unwrap(text);
+
+        const nodes = [...text.childNodes];
+        if (!nodes.length) return;
+        const groups = [];
+        if (!split) {
+            groups.push(nodes);
+        } else {
+            let cur = [];
+            const flush = () => { if (cur.length) groups.push(cur); cur = []; };
+            for (const n of nodes) {
+                if (isBlockNode(n)) { flush(); groups.push([n]); } else cur.push(n);
+            }
+            flush();
+        }
+        const useful = groups.filter(g => g.some(n => !isBlankNode(n)));
+        if (!useful.length) return;
+
+        const wrap = h('div', { class: 'dt-wrap', 'data-sig': sig });
+        const rows = useful.map((g) => {
+            const action = actions && isActionGroup(g);
+            const bubble = h('div', { class: action ? 'dt-action' : 'dt-bubble' });
+            for (const n of g) bubble.append(n);
+            return h('div', { class: `dt-row${action ? ' dt-row-action' : ''}` }, bubble);
+        });
+        const time = formatTime(msg);
+        const lastBubbleRow = [...rows].reverse().find(r => !r.classList.contains('dt-row-action'));
+        if (time && lastBubbleRow) lastBubbleRow.append(h('span', { class: 'dt-time', text: time }));
+        wrap.append(...rows);
+        // Blank leftovers (whitespace between paragraphs) are dropped from view but kept inside the wrap.
+        for (const g of groups) if (!useful.includes(g)) for (const n of g) wrap.append(n);
+        text.append(wrap);
+        applyReveal(mesEl);
+    } catch (e) {
+        console.error('[Double Text] decorate', e);
+        try { unwrap(mesEl.querySelector('.mes_text')); } catch { /* ignore */ }
+    }
+}
+function unwrap(text) {
+    if (!text) return;
+    const wrap = text.querySelector(':scope > .dt-wrap');
+    if (!wrap) return;
+    for (const child of [...wrap.childNodes]) {
+        if (child.nodeType === 1 && child.classList.contains('dt-row')) {
+            const b = child.querySelector(':scope > .dt-bubble, :scope > .dt-action');
+            if (b) while (b.firstChild) text.insertBefore(b.firstChild, wrap);
+        } else if (!(child.nodeType === 1 && child.classList.contains('dt-typing-row'))) {
+            text.insertBefore(child, wrap);
+        }
+    }
+    wrap.remove();
+}
+function unwrapAll() {
+    document.querySelectorAll('#chat .mes_text').forEach(unwrap);
+    document.querySelectorAll('#chat .mes.dt-unread').forEach(el => el.classList.remove('dt-unread'));
+}
+function scanChat(force = false) {
+    if (!state.on) return;
+    document.querySelectorAll('#chat .mes').forEach(el => decorate(el, force));
+}
+function queueScan() {
+    if (state.scanQueued || !state.on || document.body.classList.contains('dt-gen')) return;
+    state.scanQueued = true;
+    requestAnimationFrame(() => {
+        state.scanQueued = false;
+        scanChat();
+    });
+}
+function refreshUnread() {
+    document.querySelectorAll('#chat .mes.dt-unread').forEach(el => el.classList.remove('dt-unread'));
+    if (!state.on) return;
+    const chat = ctx().chat || [];
+    for (let i = chat.length - 1; i >= 0; i--) {
+        const m = chat[i];
+        if (!m || m.is_system) continue;
+        if (!m.is_user) break;
+        document.querySelector(`#chat .mes[mesid="${i}"]`)?.classList.add('dt-unread');
+    }
+}
+
+// ---------- arrival animation ----------
+function rowsOf(mesEl) {
+    return [...(mesEl?.querySelectorAll('.mes_text > .dt-wrap > .dt-row') || [])];
+}
+function applyReveal(mesEl) {
+    const r = state.reveal;
+    const id = Number(mesEl.getAttribute('mesid'));
+    const rows = rowsOf(mesEl);
+    const wrap = mesEl.querySelector('.mes_text > .dt-wrap');
+    const active = r && r.id === id && r.chat === chatKey();
+    rows.forEach((row, i) => row.classList.toggle('dt-hidden', !!active && i >= r.shown));
+    wrap?.querySelector(':scope > .dt-typing-row')?.remove();
+    if (active && r.shown < rows.length && wrap) {
+        wrap.append(h('div', { class: 'dt-typing-row', 'aria-hidden': 'true' },
+            h('div', { class: 'dt-bubble dt-typing' }, h('span'), h('span'), h('span'))));
+    }
+}
+function startReveal() {
+    const r = state.reveal;
+    if (!r) return;
+    const mesEl = document.querySelector(`#chat .mes[mesid="${r.id}"]`);
+    const rows = rowsOf(mesEl);
+    r.count = rows.length;
+    if (r.count <= 1) { finishReveal(); return; }
+    stepReveal();
+}
+function stepReveal() {
+    const r = state.reveal;
+    if (state.revealTimer) clearTimeout(state.revealTimer);
+    if (!r || r.chat !== chatKey()) { finishReveal(); return; }
+    const mesEl = document.querySelector(`#chat .mes[mesid="${r.id}"]`);
+    if (!mesEl) { finishReveal(); return; }
+    applyReveal(mesEl);
+    keepBottom();
+    const rows = rowsOf(mesEl);
+    if (r.shown >= rows.length) { finishReveal(); return; }
+    const p = PACE_MS[settings().pace] || PACE_MS.normal;
+    const len = (rows[r.shown]?.textContent || '').length;
+    const delay = Math.min(p.max, p.base + len * p.per);
+    state.revealTimer = setTimeout(() => { r.shown += 1; stepReveal(); }, delay);
+}
+function finishReveal() {
+    if (state.revealTimer) clearTimeout(state.revealTimer);
+    state.revealTimer = null;
+    const r = state.reveal;
+    state.reveal = null;
+    if (r) {
+        const mesEl = document.querySelector(`#chat .mes[mesid="${r.id}"]`);
+        if (mesEl) { applyReveal(mesEl); keepBottom(); }
+    }
+}
+function keepBottom() {
+    const chatEl = document.getElementById('chat');
+    if (!chatEl) return;
+    if (chatEl.scrollHeight - chatEl.scrollTop - chatEl.clientHeight < 220) chatEl.scrollTop = chatEl.scrollHeight;
+}
+
+// ---------- status bar above the input ----------
+function ensureBar() {
+    let bar = document.getElementById('dt_bar');
+    if (bar) return bar;
+    const form = document.getElementById('send_form');
+    if (!form?.parentElement) return null;
+    bar = h('div', { id: 'dt_bar', role: 'status' });
+    form.parentElement.insertBefore(bar, form);
+    return bar;
+}
+function chipText() {
+    const s = settings();
+    if (s.restore?.kind === 'profile') return t('chipProfile');
+    if (s.restore?.kind === 'preset') return t('chipPreset');
+    return t('chipMode');
+}
+function renderBar() {
+    const bar = ensureBar();
+    if (!bar) return;
+    bar.replaceChildren();
+    bar.classList.toggle('dt-shown', state.on);
+    renderQueueButton();
+    if (!state.on) return;
+
+    if (state.queue.length && state.queueChat === chatKey()) {
+        const q = h('div', { class: 'dt-queue' });
+        state.queue.forEach((text, i) => {
+            q.append(h('div', { class: 'dt-qrow' },
+                h('button', { class: 'dt-qx', type: 'button', 'aria-label': t('removeQueued'), title: t('removeQueued'), onclick: () => removeQueued(i) }, '✕'),
+                h('div', { class: 'dt-qbubble', text })));
+        });
+        q.append(h('div', { class: 'dt-note', text: t('queuedNote') }));
+        bar.append(q);
+    }
+
+    const row = h('div', { class: 'dt-barrow' });
+    const generating = isGenerating() && document.body.classList.contains('dt-gen');
+    const icon = h('span', { class: 'dt-icon fa-solid fa-comment-dots', 'aria-hidden': 'true' });
+    let status;
+    const btns = [];
+    if (generating) {
+        status = h('span', { class: 'dt-status dt-typing-text' }, t('typing', { name: ctx().name2 || '…' }));
+    } else if (state.timer) {
+        status = h('span', { class: 'dt-status', id: 'dt_countdown' });
+        btns.push(h('button', { class: 'dt-btn dt-primary', type: 'button', onclick: () => requestReply() }, t('replyNow')));
+        btns.push(h('button', { class: 'dt-btn', type: 'button', onclick: () => { clearTimer(); renderBar(); } }, t('cancel')));
+    } else if (lastIsUser()) {
+        status = h('span', { class: 'dt-status', text: settings().replyMode === 'manual' ? t('manualHint') : chipText() });
+        btns.push(h('button', { class: 'dt-btn dt-primary', type: 'button', onclick: () => requestReply() }, t('getReply')));
+    } else {
+        status = h('span', { class: 'dt-status', text: chipText() });
+    }
+    const gear = h('button', { class: 'dt-gear fa-solid fa-gear', type: 'button', 'aria-label': t('quickSettings'), title: t('quickSettings'), onclick: openModal });
+    row.append(icon, status, ...btns, gear);
+    bar.append(row);
+    updateCountdown();
+}
+function updateCountdown() {
+    const el = document.getElementById('dt_countdown');
+    if (!el || !state.timer) return;
+    const n = Math.max(0, Math.ceil((state.timerEnd - Date.now()) / 1000));
+    el.textContent = t('waitAuto', { n });
+}
+
+// Button shown while the AI is replying, so messages can be lined up.
+function renderQueueButton() {
+    let btn = document.getElementById('dt_queue_send');
+    const show = state.on && isGenerating();
+    if (!show) { btn?.remove(); return; }
+    if (btn) return;
+    const right = document.getElementById('rightSendForm');
+    if (!right) return;
+    btn = h('div', { id: 'dt_queue_send', class: 'fa-solid fa-paper-plane interactable', title: t('queuedNote'), 'aria-label': t('queuedNote'), role: 'button', tabindex: '0' });
+    btn.addEventListener('mousedown', e => e.preventDefault()); // keep the keyboard open
+    btn.addEventListener('click', queueFromInput);
+    right.insertBefore(btn, right.firstChild);
+}
+
+// ---------- toggle button ----------
+function ensureToggle() {
+    let btn = document.getElementById('dt_toggle');
+    if (!btn) {
+        const left = document.getElementById('leftSendForm');
+        if (!left) return;
+        btn = h('div', { id: 'dt_toggle', class: 'fa-solid fa-comment-dots interactable', role: 'button', tabindex: '0' });
+        btn.addEventListener('click', () => toggleMode());
+        const opts = document.getElementById('options_button');
+        if (opts && opts.parentElement === left) opts.after(btn); else left.append(btn);
+    }
+    btn.title = t('toggleTitle');
+    btn.setAttribute('aria-label', t('toggleTitle'));
+    btn.setAttribute('aria-pressed', String(state.on));
+    btn.classList.toggle('dt-active', state.on);
+    btn.classList.toggle('dt-disabled', !!ctx().groupId);
+}
+
+// ---------- settings UI (quick settings + extensions panel share one store) ----------
+function seg(key, options) {
+    const s = settings();
+    return h('div', { class: 'dt-seg', role: 'group' }, options.map(([val, label]) =>
+        h('button', { class: `dt-segbtn${s[key] === val ? ' dt-on' : ''}`, type: 'button', 'aria-pressed': String(s[key] === val), onclick: () => setSetting(key, val) }, label)));
+}
+function targetSelect(kind, cls) {
+    const s = settings();
+    const names = kind === 'preset' ? presetNames() : profileNames();
+    const cur = kind === 'preset' ? s.preset : s.profile;
+    const sel = h('select', { class: cls, 'aria-label': t(kind === 'preset' ? 'presetSelect' : 'profileSelect') });
+    sel.append(h('option', { value: '', text: t('pickOne') }));
+    const list = cur && !names.includes(cur) ? [cur, ...names] : names;
+    for (const n of list) sel.append(h('option', { value: n, text: n }));
+    sel.value = cur || '';
+    sel.addEventListener('change', () => setSetting(kind, sel.value));
+    return sel;
+}
+function switchDesc() {
+    const s = settings();
+    if (s.switchKind === 'none') return t('switchDescNone');
+    if (s.restore?.name) return t('switchDescBack', { name: s.restore.name });
+    return t('switchDescBackLater');
+}
+function langSelect(cls) {
+    const sel = h('select', { class: cls, 'aria-label': t('langName') },
+        h('option', { value: 'auto', text: t('langAuto') }),
+        h('option', { value: 'en', text: 'English' }),
+        h('option', { value: 'ko', text: '한국어' }));
+    sel.value = settings().lang;
+    sel.addEventListener('change', () => setSetting('lang', sel.value));
+    return sel;
+}
+
+function setSetting(key, val) {
+    const s = settings();
+    if (key === 'waitSec') val = Math.min(30, Math.max(3, Number(val) || 8));
+    s[key] = val;
+    save();
+    if (key === 'style') { applyPrompt(); scanChat(true); }
+    if (key === 'replyMode' && val === 'manual') clearTimer();
+    renderAll();
+}
+async function editPrompt() {
+    const c = ctx();
+    const s = settings();
+    const key = s.style === 'action' ? 'action' : 'talk';
+    try {
+        const res = await c.callGenericPopup(t(key === 'action' ? 'promptActionName' : 'promptTalkName'), c.POPUP_TYPE.INPUT, s.prompts[key], { rows: 8, wide: true });
+        if (typeof res === 'string') {
+            s.prompts[key] = res.trim() ? res : DEFAULT_PROMPTS[key];
+            save();
+            applyPrompt();
+            renderAll();
+        }
+    } catch (e) { console.error('[Double Text] edit prompt', e); }
+}
+
+function section(name, desc, ...controls) {
+    return h('div', { class: 'dt-sec' },
+        h('div', { class: 'dt-name', text: name }),
+        ...controls,
+        desc ? h('div', { class: 'dt-desc', text: desc }) : null);
+}
+function buildModalBody() {
+    const s = settings();
+    const sw = h('button', { class: `dt-switch${state.on ? ' dt-on' : ''}`, type: 'button', role: 'switch', 'aria-checked': String(state.on), 'aria-label': t('modeName'), onclick: () => toggleMode() }, h('span'));
+    const modeRow = h('div', { class: 'dt-sec dt-sec-row' },
+        h('div', { class: 'dt-grow' }, h('div', { class: 'dt-name', text: t('modeName') }), h('div', { class: 'dt-desc', text: t('modeDesc') })),
+        sw);
+    const range = h('input', { type: 'range', min: '3', max: '30', step: '1', value: String(s.waitSec), 'aria-label': t('waitName') });
+    const rangeVal = h('span', { class: 'dt-rangeval', text: t('secUnit', { n: s.waitSec }) });
+    range.addEventListener('input', () => { rangeVal.textContent = t('secUnit', { n: range.value }); });
+    range.addEventListener('change', () => setSetting('waitSec', range.value));
+    const waitRow = h('label', { class: 'dt-range' }, h('span', { class: 'dt-rangelabel', text: t('waitName') }), range, rangeVal);
+    if (s.replyMode !== 'auto') waitRow.classList.add('dt-dim');
+
+    const target = s.switchKind === 'none' ? null
+        : h('div', { class: 'dt-selwrap' }, targetSelect(s.switchKind, 'dt-select'));
+    const paceLabel = t(s.pace === 'slow' ? 'paceSlow' : s.pace === 'fast' ? 'paceFast' : 'paceNormal');
+    const nextPace = s.pace === 'slow' ? 'normal' : s.pace === 'normal' ? 'fast' : 'slow';
+
+    return [
+        modeRow,
+        section(t('styleName'), t('styleDesc'), seg('style', [['talk', t('styleTalk')], ['action', t('styleAction')]])),
+        section(t('timingName'), t('waitDesc'), seg('replyMode', [['auto', t('timingAuto')], ['manual', t('timingManual')]]), waitRow),
+        section(t('switchName'), switchDesc(), seg('switchKind', [['none', t('switchNone')], ['preset', t('switchPreset')], ['profile', t('switchProfile')]]), target),
+        h('div', { class: 'dt-sec dt-sec-row' },
+            h('button', { class: 'dt-btn dt-wide', type: 'button', onclick: editPrompt }, t('editPrompt')),
+            h('button', { class: 'dt-btn dt-wide', type: 'button', onclick: () => setSetting('pace', nextPace) }, t('paceButton', { pace: paceLabel }))),
+        section(t('langName'), null, h('div', { class: 'dt-selwrap' }, langSelect('dt-select'))),
+        h('div', { class: 'dt-foot' }, h('span', { text: t('fullSettings') }), h('span', { class: 'dt-ver', text: `v${VERSION}` })),
+    ];
+}
+function openModal() {
+    closeModal();
+    const card = h('section', { class: 'dt-card', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('title') });
+    const head = h('div', { class: 'dt-head' },
+        h('div', { class: 'dt-title', text: t('title') }),
+        h('button', { class: 'dt-x fa-solid fa-xmark', type: 'button', 'aria-label': t('close'), title: t('close'), onclick: closeModal }));
+    const body = h('div', { class: 'dt-body' }, ...buildModalBody());
+    card.append(head, body);
+    const overlay = h('div', { id: 'dt_modal' }, card);
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) closeModal(); });
+    document.body.append(overlay);
+    sizeModal();
+}
+function sizeModal() {
+    const overlay = document.getElementById('dt_modal');
+    if (!overlay) return;
+    const vv = window.visualViewport;
+    const hgt = Math.round(vv?.height || window.innerHeight);
+    overlay.style.setProperty('top', `${Math.round(vv?.offsetTop || 0)}px`, 'important');
+    overlay.style.setProperty('height', `${hgt}px`, 'important');
+    overlay.querySelector('.dt-card')?.style.setProperty('max-height', `${Math.max(240, hgt - 32)}px`, 'important');
+}
+function closeModal() { document.getElementById('dt_modal')?.remove(); }
+function refreshModal() {
+    const overlay = document.getElementById('dt_modal');
+    if (!overlay) return;
+    const body = overlay.querySelector('.dt-body');
+    const top = body?.scrollTop || 0;
+    overlay.querySelector('.dt-title').textContent = t('title');
+    body?.replaceChildren(...buildModalBody());
+    if (body) body.scrollTop = top;
+}
+
+function buildPanel() {
+    const root = document.getElementById('dt_settings_body');
+    if (!root) return;
+    const s = settings();
+    const row = (label, control) => h('div', { class: 'dt-prow' }, h('label', { text: label }), control);
+    const select = (key, options) => {
+        const sel = h('select', { class: 'text_pole' }, options.map(([v, l]) => h('option', { value: v, text: l })));
+        sel.value = s[key];
+        sel.addEventListener('change', () => setSetting(key, sel.value));
+        return sel;
+    };
+    const mode = h('input', { type: 'checkbox' });
+    mode.checked = state.on;
+    mode.addEventListener('change', () => { mode.checked !== state.on && toggleMode(); });
+    const wait = h('input', { type: 'number', class: 'text_pole', min: '3', max: '30', step: '1', value: String(s.waitSec) });
+    wait.addEventListener('change', () => setSetting('waitSec', wait.value));
+    const promptBox = (key, label) => {
+        const ta = h('textarea', { class: 'text_pole textarea_compact', rows: '4' });
+        ta.value = s.prompts[key];
+        ta.addEventListener('input', () => { s.prompts[key] = ta.value; save(); applyPrompt(); });
+        ta.addEventListener('change', () => { if (!ta.value.trim()) { s.prompts[key] = DEFAULT_PROMPTS[key]; ta.value = DEFAULT_PROMPTS[key]; save(); applyPrompt(); } });
+        const reset = h('div', { class: 'menu_button menu_button_icon', role: 'button', tabindex: '0' }, h('i', { class: 'fa-solid fa-rotate-left' }), h('span', { text: t('resetDefault') }));
+        reset.addEventListener('click', () => { s.prompts[key] = DEFAULT_PROMPTS[key]; ta.value = DEFAULT_PROMPTS[key]; save(); applyPrompt(); });
+        return h('div', { class: 'dt-pblock' }, h('label', { text: label }), ta, reset);
+    };
+    const target = s.switchKind === 'none' ? null : row(t(s.switchKind === 'preset' ? 'presetSelect' : 'profileSelect'), targetSelect(s.switchKind, 'text_pole'));
+    root.replaceChildren(
+        h('label', { class: 'checkbox_label' }, mode, h('span', { text: t('modeName') })),
+        h('small', { class: 'dt-pdesc', text: t('modeDesc') }),
+        row(t('styleName'), select('style', [['talk', t('styleTalk')], ['action', t('styleAction')]])),
+        row(t('timingName'), select('replyMode', [['auto', t('timingAuto')], ['manual', t('timingManual')]])),
+        row(`${t('waitName')} (${t('secUnit', { n: '' }).trim() || 's'})`, wait),
+        row(t('paceName'), select('pace', [['slow', t('paceSlow')], ['normal', t('paceNormal')], ['fast', t('paceFast')]])),
+        row(t('switchName'), select('switchKind', [['none', t('switchNone')], ['preset', t('switchPreset')], ['profile', t('switchProfile')]])),
+        target,
+        h('small', { class: 'dt-pdesc', text: switchDesc() }),
+        promptBox('talk', t('promptTalkName')),
+        promptBox('action', t('promptActionName')),
+        h('small', { class: 'dt-pdesc', text: t('promptDesc') }),
+        row(t('langName'), langSelect('text_pole')),
+        h('small', { class: 'dt-pdesc', text: `${t('version')} ${VERSION}` }),
+    );
+}
+function mountPanel() {
+    if (document.getElementById('dt_settings')) return;
+    const host = document.getElementById('extensions_settings2') || document.getElementById('extensions_settings');
+    if (!host) return;
+    const panel = h('div', { id: 'dt_settings', class: 'dt-settings' },
+        h('div', { class: 'inline-drawer' },
+            h('div', { class: 'inline-drawer-toggle inline-drawer-header' },
+                h('b', { text: 'Double Text' }),
+                h('div', { class: 'inline-drawer-icon fa-solid fa-circle-chevron-down down' })),
+            h('div', { class: 'inline-drawer-content', id: 'dt_settings_body' })));
+    host.append(panel);
+}
+
+function renderAll() {
+    ensureToggle();
+    renderBar();
+    refreshModal();
+    buildPanel();
+}
+
+// ---------- chat changes ----------
+async function onChatChanged() {
+    clearTimer();
+    state.pendingFire = false;
+    finishReveal();
+    if (state.on) await turnOff({ keepQueue: true });
+    state.queue = [];
+    state.queueChat = null;
+    restorePendingForChat();
+    renderAll();
+}
+
+// ---------- style.css cache refresh (phones can keep an old copy) ----------
+function refreshStylesheet() {
+    try {
+        const url = new URL('./style.css', import.meta.url);
+        const base = url.pathname;
+        const links = [...document.querySelectorAll('link[rel="stylesheet"]')].filter(l => (l.getAttribute('href') || '').split('?')[0].endsWith(base.split('/').slice(-2).join('/')));
+        url.searchParams.set('v', VERSION);
+        if (links.length) links.forEach(l => { if (!l.href.includes(`v=${VERSION}`)) l.href = url.href; });
+        else document.head.append(h('link', { rel: 'stylesheet', href: url.href }));
+    } catch (e) { console.warn('[Double Text] css refresh', e); }
+}
+
+// ---------- start ----------
+function onKeyDown(e) {
+    // Only while the AI is replying: SillyTavern ignores Enter then, so this lines the message up instead.
+    if (!state.on || !isGenerating() || e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+    let sendOnEnter = false;
+    try { sendOnEnter = !!ctx().shouldSendOnEnter?.(); } catch { /* ignore */ }
+    if (!sendOnEnter) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    queueFromInput();
+}
+
+async function init() {
+    if (state.ready) return;
+    const c = ctx();
+    const ok = typeof c?.setExtensionPrompt === 'function' && typeof c?.generate === 'function' && c?.eventSource && c?.eventTypes;
+    if (!ok) { console.warn('[Double Text] missing SillyTavern features'); toast('warning', 'featureMissing'); return; }
+    state.ready = true;
+    settings();
+    refreshStylesheet();
+    mountPanel();
+    ensureBar();
+    const ev = c.eventTypes;
+    const on = (name, fn) => { if (name) c.eventSource.on(name, fn); };
+    on(ev.GENERATION_STARTED, onGenerationStarted);
+    on(ev.MESSAGE_SENT, onMessageSent);
+    on(ev.MESSAGE_RECEIVED, onMessageReceived);
+    on(ev.CHARACTER_MESSAGE_RENDERED, onCharacterRendered);
+    on(ev.USER_MESSAGE_RENDERED, () => { queueScan(); refreshUnread(); renderBar(); });
+    on(ev.CHAT_CHANGED, onChatChanged);
+    for (const name of [ev.MESSAGE_SWIPED, ev.MESSAGE_UPDATED, ev.MESSAGE_EDITED, ev.MESSAGE_DELETED, ev.MORE_MESSAGES_LOADED]) {
+        on(name, () => { queueScan(); refreshUnread(); renderBar(); });
+    }
+    const chatEl = document.getElementById('chat');
+    if (chatEl) {
+        new MutationObserver(queueScan).observe(chatEl, { childList: true, subtree: true });
+        chatEl.addEventListener('click', () => { if (state.reveal) finishReveal(); });
+    }
+    textarea()?.addEventListener('keydown', onKeyDown, true);
+    watchGenerating();
+    window.visualViewport?.addEventListener('resize', sizeModal);
+    window.addEventListener('resize', sizeModal);
+    applyPrompt();
+    if (settings().restore) await restorePreset();
+    renderAll();
+}
+
+jQuery(() => {
+    const c = ctx();
+    const start = () => init().catch(e => console.error('[Double Text] init', e));
+    if (c?.eventSource && c?.eventTypes?.APP_READY) c.eventSource.once ? c.eventSource.once(c.eventTypes.APP_READY, start) : c.eventSource.on(c.eventTypes.APP_READY, start);
+    else start();
+});

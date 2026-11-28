@@ -1,0 +1,105 @@
+# Double Text
+
+Messenger-style chat for SillyTavern. Send several short messages in a row, and the character answers once, in separate bubbles, like a real messaging app.
+
+[한국어 설명은 아래에 있어요.](#한국어)
+
+## What it does
+
+- **Messenger mode**: one button next to the menu button turns your chat into message bubbles. Turn it off and the normal chat is back.
+- **Send in a row**: send messages as usual. The AI waits instead of replying to each one.
+- **One reply, many bubbles**: when you go quiet for a few seconds (or tap **Reply now**), the AI is called once. Its reply is split by blank lines into bubbles that arrive one by one with a typing indicator. Tap the chat to show them all at once.
+- **Read receipts**: your bubbles show a small "1" until the AI starts replying.
+- **Messages during a reply**: while the AI is replying, press the extra send button (or Enter on PC). The message waits as a dashed bubble and is sent when the reply is done.
+- **Messenger preset**: turning messenger mode on can switch to a preset (or connection profile) you pick, and turning it off switches back.
+- **Two reply styles**: 💬 Talk only, or 🎭 Short actions (one short `*action*` line, shown as a gray line).
+
+Bubbles are display only. The saved chat text is never changed, so turning the extension off or removing it leaves your chat as it was.
+
+## Install
+
+In SillyTavern: **Extensions → Install extension**, then paste:
+
+```
+https://github.com/Near7707/Double-Text
+```
+
+## How to use
+
+1. Open a one-on-one chat (group chats are not supported yet).
+2. Tap the 💬 button next to the menu button below the chat.
+3. Send a few messages. A bar above the input shows the countdown, **Reply now**, and **Cancel**.
+4. Use the ⚙ button on that bar for quick settings. All settings are also in **Extensions → Double Text**.
+
+### Settings
+
+| Setting | What it does |
+|---|---|
+| Reply style | Talk only / Short actions |
+| Reply timing | Auto (reply after the wait time) / Manual only |
+| Wait time | 3–30 seconds, default 8. Shorter means more AI calls. |
+| Bubble pace | Slow / Normal / Fast |
+| When turned on, switch to | No change / Preset / Connection profile |
+| AI instruction | A short instruction added near the end of the prompt while messenger mode is on. You can edit it. |
+| Language | Auto (follows SillyTavern) / English / 한국어 |
+
+### Tips
+
+- A messenger preset works best with info blocks and long narration turned off.
+- Changing chats turns messenger mode off and switches the preset back.
+- If you change the preset yourself while messenger mode is on, turning it off leaves your choice alone.
+
+## Good to know
+
+- While messenger mode holds a message, SillyTavern still sends its "generation started" event, so other extensions that react to that event may see a start without a reply.
+- Messages waiting during a reply are kept in this browser until they are sent. If you leave the chat, they are put back in the input box when you come back.
+- Replies made in messenger mode are marked in the message's extra data so they can be shown as bubbles later. Older replies show as one bubble.
+
+Tested with SillyTavern 1.19.1 (staging).
+
+## License
+
+See [LICENSE](LICENSE).
+
+---
+
+## 한국어
+
+실리태번에서 메신저처럼 대화하는 확장이에요. 짧은 메시지를 여러 개 연달아 보내면, 캐릭터가 한 번에 답하고 그 답을 말풍선 여러 개로 나눠서 보여 줘요.
+
+### 할 수 있는 것
+
+- **메신저 모드**: 메뉴 버튼 옆 버튼 하나로 채팅이 말풍선 화면으로 바뀌어요. 끄면 원래 화면으로 돌아와요.
+- **연달아 보내기**: 평소처럼 보내면 돼요. AI는 메시지마다 답하지 않고 기다려요.
+- **한 번 생성, 여러 말풍선**: 몇 초 동안 조용하면(또는 **지금 답 받기**를 누르면) AI를 한 번만 불러요. 답은 빈 줄 기준으로 나뉘어 "입력 중" 표시와 함께 하나씩 도착해요. 채팅을 누르면 한꺼번에 보여요.
+- **읽음 "1"**: AI가 답을 쓰기 시작할 때까지 내 말풍선에 작은 "1"이 붙어요.
+- **답장 중에 보내기**: AI가 답하는 동안에는 추가로 생기는 보내기 버튼(PC는 Enter)으로 보내요. 점선 말풍선으로 기다렸다가 답이 끝나면 보내져요.
+- **메신저 프리셋**: 켤 때 고른 프리셋(또는 연결 프로필)으로 바꾸고, 끌 때 원래대로 돌려놔요.
+- **대화 방식 두 가지**: 💬 대화만 / 🎭 짧은 행동 허용(`*행동*` 한 줄을 회색 줄로 보여 줌).
+
+말풍선은 화면에서만 나눠요. 저장된 채팅 글은 고치지 않아서, 확장을 끄거나 지워도 채팅은 그대로예요.
+
+### 설치
+
+실리태번 **확장 → 확장 설치**에 아래 주소를 넣어요.
+
+```
+https://github.com/Near7707/Double-Text
+```
+
+### 쓰는 법
+
+1. 1:1 채팅방을 열어요(그룹 채팅은 아직 지원하지 않아요).
+2. 채팅 아래 메뉴 버튼 옆의 💬 버튼을 눌러요.
+3. 메시지를 몇 개 보내요. 입력칸 위 막대에 남은 시간, **지금 답 받기**, **취소**가 보여요.
+4. 막대의 ⚙ 버튼으로 빠른 설정을 열어요. 전체 설정은 **확장 → Double Text**에도 있어요.
+
+### 알아 두면 좋은 것
+
+- 메신저 프리셋에서는 인포블럭과 긴 서술을 꺼 두면 잘 맞아요.
+- 채팅방을 옮기면 메신저 모드가 꺼지고 프리셋도 원래대로 돌아가요.
+- 메신저 모드 중에 프리셋을 직접 바꿨다면, 끌 때 그 선택을 그대로 둬요.
+- 메시지를 붙잡아 두는 동안에도 실리태번은 "생성 시작" 알림을 보내요. 그 알림에 반응하는 다른 확장은 답 없는 시작을 받을 수 있어요.
+- 답장 중에 기다리는 메시지는 보낼 때까지 이 브라우저에 보관돼요. 채팅방을 나갔다 돌아오면 입력칸으로 돌려놔요.
+
+실리태번 1.19.1(staging)에서 시험했어요.
