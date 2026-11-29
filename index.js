@@ -3,7 +3,7 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.14';
+const VERSION = '0.1.15';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
 const SETTINGS_VERSION = 4;
@@ -26,6 +26,10 @@ const TEXTING_LINE = '[Situation: {{user}} and {{char}} are exchanging short tex
 // Added now and then (not every turn) so a reply can sometimes be a single line. The AI still decides.
 const SHORT_HINT = '[This time a short reply may fit well: a single word or one line can be enough. If {{char}} clearly has more to say, ignore this.]';
 const SHORT_HINT_RATE = 1 / 3;
+
+// Texting only, and only on replies Double Text starts by itself: the story may leave a message unanswered.
+const NO_REPLY_LINE = '[Only in texting: if the story gives {{char}} a real reason not to answer right now, {{char}} may leave the messages unanswered this time. Then write nothing but [read] if {{char}} saw them and chose not to reply, or nothing but [unread] if {{char}} has not seen them yet. This should be rare; most of the time {{char}} replies.]';
+const NO_REPLY_RE = /^\*?\s*\[\s*(read|unread|읽음|안\s*읽음)\s*\]\s*\*?$/i;
 
 const NO_INFO_LINE = '[Do not add status blocks, info panels, or any other extra sections. Only the text messages.]';
 
@@ -81,6 +85,8 @@ const state = {
     bannerTimer: null,
     away: null,
     shortHint: false,
+    allowSkip: false,
+    paintQueued: false,
     stampMemo: null,
 };
 
@@ -183,6 +189,7 @@ function applyPrompt() {
     if (text && s.situation === 'texting') text = `${TEXTING_LINE}\n${text}`;
     if (text && s.askNoInfo) text += `\n${NO_INFO_LINE}`;
     if (text && state.shortHint) text += `\n${SHORT_HINT}`;
+    if (text && state.allowSkip && s.situation === 'texting') text += `\n${NO_REPLY_LINE}`;
     try { c.setExtensionPrompt(PROMPT_KEY, text, 1, 0, false, 0); } catch (e) { console.error('[Double Text] prompt', e); }
 }
 
@@ -381,7 +388,7 @@ function startTimer() {
         if (Date.now() >= state.timerEnd) {
             const chat = state.timerChat;
             clearTimer();
-            if (state.on && chat === chatKey()) requestReply();
+            if (state.on && chat === chatKey()) requestReply(false);
             renderBar();
         } else {
             updateCountdown();
@@ -411,21 +418,26 @@ function restoreDraft() {
     inputEvent(ta);
 }
 
-async function requestReply() {
+async function requestReply(manual = false) {
     if (!state.on || !lastIsUser()) { renderBar(); return; }
     if (isGenerating() || state.flushing) {
-        state.pendingFire = true;
+        // A press of the button wins over a waiting automatic reply.
+        state.pendingFire = manual || state.pendingFire === 'manual' ? 'manual' : 'auto';
         toast('info', 'busyWait');
         return;
     }
     clearTimer();
     state.ownGen = true;
+    // Leaving a message unanswered is only allowed when the reply came by itself, never on a button press.
+    state.allowSkip = !manual && isTexting();
+    if (state.allowSkip) applyPrompt();
     stashDraft();
     try {
         await ctx().generate('normal', { automatic_trigger: true });
     } catch (e) {
         console.error('[Double Text] generate', e);
     } finally {
+        if (state.allowSkip) { state.allowSkip = false; applyPrompt(); }
         state.ownGen = false;
         restoreDraft();
         renderBar();
@@ -469,7 +481,10 @@ function onGenerationStarted(type, _opts, dryRun) {
     // Roll the short-reply hint for each real reply; other generations go without it.
     const reply = !type || ['normal', 'swipe', 'regenerate'].includes(type);
     const hint = reply && state.on && Math.random() < SHORT_HINT_RATE;
-    if (hint !== state.shortHint) { state.shortHint = hint; applyPrompt(); }
+    // The no-reply line belongs to Double Text's own reply only (set in requestReply).
+    const skipOff = state.allowSkip && !state.ownGen;
+    if (skipOff) state.allowSkip = false;
+    if (hint !== state.shortHint || skipOff) { state.shortHint = hint; applyPrompt(); }
     if (type === 'quiet') return;
     state.sentFlag = false;
     if (type !== 'impersonate') {
@@ -492,7 +507,7 @@ function onMessageReceived(id, type) {
             state.reveal = { id: Number(id), chat: chatKey(), shown: 1, count: 0 };
             const el = document.querySelector(`#chat .mes[mesid="${Number(id)}"]`);
             if (el) decorate(el, true);
-            if (type !== 'swipe' && type !== 'regenerate') noteReply(id);
+            if (type !== 'swipe' && type !== 'regenerate' && !noReplyKind(msg)) noteReply(id);
         }
     } else if (msg.extra && msg.extra[MODULE]) {
         delete msg.extra[MODULE];
@@ -521,8 +536,9 @@ async function onIdle() {
         refreshUnread();
         if (state.queue.length && state.queueChat === chatKey()) await flushQueue();
         if (state.pendingFire) {
+            const manual = state.pendingFire === 'manual';
             state.pendingFire = false;
-            requestReply();
+            requestReply(manual);
         }
     }
     renderBar();
@@ -666,12 +682,82 @@ function shouldSkip(mesEl) {
     return false;
 }
 
+// ---------- no reply ([read] / [unread]) ----------
+// Only replies made in messenger mode count. The saved text stays as it is; only the view changes.
+function noReplyKind(msg) {
+    if (!msg || msg.is_user || msg.is_system || !msg.extra?.[MODULE]) return null;
+    const raw = String(msg.mes || '');
+    if (!raw.includes('[')) return null;
+    if (nrCache.has(raw)) return nrCache.get(raw);
+    if (nrCache.size > 500) nrCache.clear();
+    const kind = readNoReply(raw);
+    nrCache.set(raw, kind);
+    return kind;
+}
+// Called on every change in the chat (streaming too), so the answer is kept per text.
+const nrCache = new Map();
+function readNoReply(raw) {
+    // Info boxes and fenced blocks a preset adds may sit beside the mark; real words beside it mean it is a normal reply.
+    const rest = raw.replace(/```[\s\S]*?```/g, '').replace(/<(\w+)[^>]*>[\s\S]*?<\/\1>/g, m => (NO_REPLY_RE.test(m.replace(/<[^>]*>/g, '').trim()) ? m.replace(/<[^>]*>/g, '') : ''));
+    let kind = null;
+    for (const p of rest.split(/\n\s*\n/)) {
+        const line = p.replace(/<[^>]*>/g, '').trim();
+        if (!line) continue;
+        const m = line.match(NO_REPLY_RE);
+        if (!m) return null;
+        kind = /un|안/i.test(m[1]) ? 'unread' : 'read';
+    }
+    return kind;
+}
+function lastNoReply() {
+    const chat = ctx().chat || [];
+    for (let i = chat.length - 1; i >= 0; i--) {
+        const m = chat[i];
+        if (!m || m.is_system) continue;
+        return m.is_user ? null : noReplyKind(m);
+    }
+    return null;
+}
+function queuePaint() {
+    if (state.paintQueued) return;
+    state.paintQueued = true;
+    requestAnimationFrame(() => { state.paintQueued = false; paintNoReply(); });
+}
+// Works with messenger mode on or off: on, the message is hidden; off, a small grey line stands in for it.
+function paintNoReply() {
+    try {
+        const chat = ctx().chat || [];
+        document.querySelectorAll('#chat .mes').forEach(el => {
+            const msg = chat[Number(el.getAttribute('mesid'))];
+            const kind = el.querySelector('.edit_textarea') ? null : noReplyKind(msg);
+            let line = el.querySelector(':scope .dt-nr-line');
+            if (!kind) {
+                if (el.classList.contains('dt-noreply')) el.classList.remove('dt-noreply');
+                line?.remove();
+                return;
+            }
+            if (!el.classList.contains('dt-noreply')) el.classList.add('dt-noreply');
+            const label = t(kind === 'unread' ? 'nrLineUnread' : 'nrLineRead', { name: String(msg.name || '') });
+            if (!line) {
+                const text = el.querySelector('.mes_text');
+                if (!text) return;
+                line = h('div', { class: 'dt-nr-line' });
+                text.after(line);
+            }
+            if (line.textContent !== label) line.textContent = label;
+        });
+    } catch (e) {
+        console.error('[Double Text] no reply', e);
+    }
+}
+
 function decorate(mesEl, force = false) {
     try {
         const id = Number(mesEl.getAttribute('mesid'));
         const msg = ctx().chat?.[id];
         const text = mesEl.querySelector('.mes_text');
         if (!msg || !text || msg.is_system || shouldSkip(mesEl)) return;
+        if (noReplyKind(msg)) { unwrap(text); return; }
         setAvatarName(mesEl, msg);
         const split = !!(msg.is_user || msg.extra?.[MODULE]);
         const actions = msg.is_user || (split && settings().style === 'action');
@@ -769,7 +855,10 @@ function scanChat(force = false) {
 // Messages that follow one from the same sender hide their avatar and name, like a messenger.
 function refreshRuns() {
     let prev = null;
+    const chat = ctx().chat || [];
     document.querySelectorAll('#chat .mes').forEach((el) => {
+        // A hidden no-reply message does not break the run around it.
+        if (noReplyKind(chat[Number(el.getAttribute('mesid'))])) return;
         const sys = el.getAttribute('is_system') === 'true';
         const key = sys ? null : `${el.getAttribute('is_user')}|${el.getAttribute('ch_name') || ''}`;
         // A new day starts a new run (avatar and name again under the day line).
@@ -853,7 +942,11 @@ function refreshUnread() {
     for (let i = chat.length - 1; i >= 0; i--) {
         const m = chat[i];
         if (!m || m.is_system) continue;
-        if (!m.is_user) break;
+        if (!m.is_user) {
+            // [unread]: the earlier messages stay unread.
+            if (noReplyKind(m) === 'unread') continue;
+            break;
+        }
         document.querySelector(`#chat .mes[mesid="${i}"]`)?.classList.add('dt-unread');
     }
 }
@@ -1314,11 +1407,13 @@ function renderBar() {
         status = h('span', { class: 'dt-status dt-typing-text' }, t('typing', { name: ctx().name2 || '…' }));
     } else if (state.timer) {
         status = h('span', { class: 'dt-status', id: 'dt_countdown' });
-        btns.push(h('button', { class: 'dt-btn dt-primary', type: 'button', onclick: () => requestReply() }, t('replyNow')));
+        btns.push(h('button', { class: 'dt-btn dt-primary', type: 'button', onclick: () => requestReply(true) }, t('replyNow')));
         btns.push(h('button', { class: 'dt-btn', type: 'button', onclick: () => { clearTimer(); renderBar(); } }, t('cancel')));
     } else if (lastIsUser()) {
         status = h('span', { class: 'dt-status', text: settings().replyMode === 'manual' ? t('manualHint') : chipText() });
-        btns.push(h('button', { class: 'dt-btn dt-primary', type: 'button', onclick: () => requestReply() }, t('getReply')));
+        btns.push(h('button', { class: 'dt-btn dt-primary', type: 'button', onclick: () => requestReply(true) }, t('getReply')));
+    } else if (isTexting() && lastNoReply()) {
+        status = h('span', { class: 'dt-status', text: t(lastNoReply() === 'unread' ? 'nrBarUnread' : 'nrBarRead') });
     } else {
         status = h('span', { class: 'dt-status', text: chipText() });
     }
@@ -1628,6 +1723,7 @@ function mountPanel() {
 }
 
 function renderAll() {
+    queuePaint();
     ensureToggle();
     refreshTexting();
     renderBar();
@@ -1697,7 +1793,7 @@ async function init() {
     }
     const chatEl = document.getElementById('chat');
     if (chatEl) {
-        new MutationObserver(queueScan).observe(chatEl, { childList: true, subtree: true });
+        new MutationObserver(() => { queueScan(); queuePaint(); }).observe(chatEl, { childList: true, subtree: true });
         chatEl.addEventListener('click', onChatClick);
     }
     textarea()?.addEventListener('keydown', onKeyDown, true);
