@@ -3,7 +3,7 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.13';
+const VERSION = '0.1.14';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
 const SETTINGS_VERSION = 4;
@@ -1711,6 +1711,10 @@ async function init() {
     if (roomFlag()) await turnOn({ fromRoom: true });
     renderAll();
 }
+
+// Reserve our spot in the extensions panel right away, in loading order.
+// Waiting for APP_READY would add it after every other extension, at the bottom of the list.
+try { mountPanel(); } catch (e) { console.error('[Double Text] panel', e); }
 
 jQuery(() => {
     const c = ctx();
