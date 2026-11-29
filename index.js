@@ -3,7 +3,7 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.12';
+const VERSION = '0.1.13';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
 const SETTINGS_VERSION = 4;
@@ -1579,7 +1579,7 @@ function buildPanel() {
         return h('label', { class: 'checkbox_label' }, cb, h('span', { text: t('askNoInfoName') }));
     };
     const target = s.switchKind === 'none' ? null : row(t(s.switchKind === 'preset' ? 'presetSelect' : 'profileSelect'), targetSelect(s.switchKind, 'text_pole'));
-    root.replaceChildren(
+    root.replaceChildren(h('div', { class: 'dt-pbody' },
         h('label', { class: 'checkbox_label' }, mode, h('span', { text: t('modeName') })),
         h('small', { class: 'dt-pdesc', text: t('modeDesc') }),
         row(t('situationName'), select('situation', [['keep', t('situationKeep')], ['texting', t('situationTexting')]])),
@@ -1612,7 +1612,7 @@ function buildPanel() {
         h('small', { class: 'dt-pdesc', text: t('promptDesc') }),
         row(t('langName'), langSelect('text_pole')),
         h('small', { class: 'dt-pdesc', text: `${t('version')} ${VERSION}` }),
-    );
+    ));
 }
 function mountPanel() {
     if (document.getElementById('dt_settings')) return;

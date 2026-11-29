@@ -986,7 +986,8 @@ body.dt-on.dt-gen #chat .mes.last_mes[is_user="false"] .mes_block::after {
 }
 
 /* ---------- SillyTavern extensions panel (keeps SillyTavern's own look) ---------- */
-#dt_settings_body {
+/* layout lives on an inner box: #dt_settings_body itself must stay closed until its header is clicked */
+#dt_settings .dt-pbody {
     display: flex;
     flex-direction: column;
     gap: 6px;
