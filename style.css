@@ -1044,7 +1044,7 @@ body.dt-gen #chat .mes.dt-sms.last_mes[is_user="false"] .mes_block::after {
     color: var(--dt-panel-fg) !important;
     -webkit-text-fill-color: var(--dt-panel-fg) !important;
     font: inherit;
-    font-size: 16px;
+    font-size: 0.87em;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1563,7 +1563,7 @@ body.dt-light #dt_bar .dt-alert-go { color: #3f679e; }
 #dt_modal button.dt-mbtn:disabled { opacity: 0.45; cursor: default; }
 #dt_modal .dt-sec-row .dt-seg {
     flex: none;
-    grid-auto-columns: auto;
+    grid-auto-columns: 1fr;
 }
 #dt_modal .dt-sec-row .dt-segbtn {
     height: 26px;
@@ -1609,4 +1609,15 @@ body.dt-light #dt_bar .dt-alert-go { color: #3f679e; }
     padding-top: 6px;
     border-top: 1px solid var(--SmartThemeBorderColor, rgba(128, 128, 128, 0.3));
     font-weight: 600;
+}
+
+/* Center button words by the height of the letters, not the font's line box
+   (Korean fonts keep extra room below, so words sat 1-2px low). Browsers
+   without text-box simply look as before. */
+#dt_modal button.dt-segbtn,
+#dt_modal button.dt-btn,
+#dt_modal button.dt-moff,
+#dt_modal button.dt-ghead > span:first-child,
+#dt_modal button.dt-mbtn > span:not(.dt-memo) {
+    text-box: trim-both cap alphabetic;
 }
