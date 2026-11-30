@@ -5,6 +5,7 @@ body {
     --dt-user-bg: #3f679e;
     --dt-user-fg: #ffffff;
     --dt-accent: #3f679e;
+    --dt-accent-text: #8fb4e8;
     --dt-panel-bg: #22252b;
     --dt-panel-fg: #e9e9ec;
     --dt-panel-dim: #a3a5ac;
@@ -52,6 +53,7 @@ body {
     }
 }
 body.dt-light {
+    --dt-accent-text: #2f5d9e;
     --dt-bg: #eef0f3;
     --dt-fg: #1f2328;
     --dt-dim: #5f6570;
@@ -1620,4 +1622,34 @@ body.dt-light #dt_bar .dt-alert-go { color: #3f679e; }
 #dt_modal button.dt-ghead > span:first-child,
 #dt_modal button.dt-mbtn > span:not(.dt-memo) {
     text-box: trim-both cap alphabetic;
+}
+
+/* text-first: quick settings (preset minutes + a number box) */
+#dt_modal .dt-sec.dt-dim { opacity: 0.5; }
+#dt_modal .dt-numrow { display: flex; align-items: center; gap: 6px; flex: none; }
+#dt_modal input.dt-num {
+    width: 3.6em;
+    height: 26px;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0 6px !important;
+    border-radius: 7px !important;
+    border: 1px solid var(--dt-panel-field-line) !important;
+    background: var(--dt-panel-field) !important;
+    color: var(--dt-panel-fg) !important;
+    -webkit-text-fill-color: var(--dt-panel-fg) !important;
+    font: inherit;
+    font-size: 0.87em;
+    text-align: center;
+}
+/* "Texted first": a small label above the first bubble of that reply */
+#chat .mes.dt-sms .dt-row.dt-row-first { flex-wrap: wrap; }
+#chat .mes.dt-sms .dt-row.dt-row-first::before {
+    content: attr(data-tag);
+    flex-basis: 100%;
+    padding: 0 4px 1px;
+    color: var(--dt-accent-text);
+    font-family: var(--dt-font);
+    font-size: 0.75em;
+    line-height: 1.3;
 }

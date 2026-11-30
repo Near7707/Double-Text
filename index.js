@@ -3,7 +3,7 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.21';
+const VERSION = '0.1.22';
 const GROUPS_KEY = 'double_text_groups_v1';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
@@ -37,6 +37,14 @@ const ALERT_LINE = '[Only if, in the story right now, {{char}} actually sends {{
 const ALERT_RE = /\[\s*text\s*start\s*\]/i;
 const ALERT_LINE_RE = /^[\s*_~`>]*\[\s*text\s*start\s*\][\s*_~`.]*$/i;
 
+// Text-first: after a quiet while in texting, the character writes first (judgement only, no sample lines).
+const FIRST_LINE = '[{{user}} has sent nothing for about {mins} minutes since {{char}}\'s last message. Now {{char}} texts {{user}} first, on their own, in character. Whether to mention the silence, and how, is up to {{char}}.]';
+const FIRST_READ = '[Before that, {{char}} had read {{user}}\'s messages and left them unanswered. This text comes after that, and {{char}} knows it.]';
+const FIRST_UNREAD = '[Before that, {{char}} had not read {{user}}\'s messages yet. Now {{char}} reads them and texts.]';
+const FIRST_MIN = 1;
+const FIRST_MAX = 180;
+const FIRST_RETRY_MS = 15000;
+
 const NO_INFO_LINE = '[Do not add status blocks, info panels, or any other extra sections. Only the text messages.]';
 
 const DEFAULTS = {
@@ -49,6 +57,9 @@ const DEFAULTS = {
     switchKind: 'none',
     askNoInfo: false,
     textAlert: false,
+    firstText: false,
+    firstMin: 5,
+    firstTag: false,
     clock: 'real',
     showMyAvatar: true,
     avatarSpot: 'above',
@@ -97,6 +108,10 @@ const state = {
     allowSkip: false,
     paintQueued: false,
     stampMemo: null,
+    firstTimer: null, // text-first: waiting in this chat for the quiet time to pass
+    firstChat: null,
+    firstTarget: null,
+    firstGen: null, // {mins, nr, swipe} while a text-first reply is being made
 };
 
 const ctx = () => globalThis.SillyTavern.getContext();
@@ -113,6 +128,7 @@ function settings() {
     if (typeof s.prompts.talk !== 'string') s.prompts.talk = DEFAULT_PROMPTS.talk;
     if (typeof s.prompts.action !== 'string') s.prompts.action = DEFAULT_PROMPTS.action;
     s.waitSec = Math.min(30, Math.max(3, Number(s.waitSec) || 8));
+    s.firstMin = firstMinutes(s.firstMin);
     // v1 -> v2: preset switching became optional; an unfinished choice falls back to "no change".
     if ((s.v ?? 1) < 2 && s.switchKind === 'preset' && !s.preset) s.switchKind = 'none';
     // v2 -> v3: instructions no longer assume texting (that is now the "Situation" setting).
@@ -129,6 +145,10 @@ function settings() {
     return s;
 }
 function save() { ctx().saveSettingsDebounced(); }
+function firstMinutes(v) {
+    const n = Math.round(Number(v));
+    return Number.isFinite(n) ? Math.min(FIRST_MAX, Math.max(FIRST_MIN, n)) : 5;
+}
 
 // ---------- language ----------
 function lang() {
@@ -205,6 +225,11 @@ function applyPrompt() {
     if (text && s.askNoInfo) text += `\n${NO_INFO_LINE}`;
     if (text && state.shortHint) text += `\n${SHORT_HINT}`;
     if (text && state.allowSkip) text += `\n${NO_REPLY_LINE}`;
+    if (text && state.firstGen) {
+        text += `\n${FIRST_LINE.replace('{mins}', String(state.firstGen.mins))}`;
+        if (state.firstGen.nr === 'read') text += `\n${FIRST_READ}`;
+        if (state.firstGen.nr === 'unread') text += `\n${FIRST_UNREAD}`;
+    }
     try { c.setExtensionPrompt(PROMPT_KEY, text, 1, 0, false, 0); } catch (e) { console.error('[Double Text] prompt', e); }
 }
 
@@ -299,10 +324,14 @@ function msgMode(msg) {
     if (!x) return null;
     return x.mode === 'talk' ? 'talk' : 'text';
 }
-function markMsg(msg, mode) {
+function markMsg(msg, mode, first = false) {
     if (!msg.extra || typeof msg.extra !== 'object') msg.extra = {};
-    msg.extra[MODULE] = mode === 'talk' ? { v: 1, mode: 'talk' } : { v: 1 };
+    const mark = mode === 'talk' ? { v: 1, mode: 'talk' } : { v: 1 };
+    if (first && mode !== 'talk') mark.first = true;
+    msg.extra[MODULE] = mark;
 }
+// A reply the character sent first (text-first). Kept per swipe, like the mark itself.
+function msgFirst(msg) { return !!msg?.extra?.[MODULE]?.first; }
 async function setRoomFlag(mode, key) {
     const c = ctx();
     if (c.groupId || !key || key !== chatKey()) return; // never write into another chat
@@ -461,6 +490,69 @@ function onHeld() {
     refreshUnread();
 }
 
+// ---------- text-first: the character writes first after a quiet while ----------
+// Only in texting, only while this page is open, once until I reply. The timer remembers its chat and
+// fires only if that chat is still open and nothing changed; the saved chat is only touched by SillyTavern's own reply.
+function firstReady() {
+    const s = settings();
+    if (!s.firstText || !isTexting() || ctx().groupId || !chatKey()) return false;
+    const m = lastMessage();
+    if (!m || m.is_user || m.is_system) return false;
+    // The last reply must be a texting reply, and not already one sent first.
+    return msgMode(m) === 'text' && !msgFirst(m);
+}
+function clearFirst() {
+    if (state.firstTimer) clearTimeout(state.firstTimer);
+    state.firstTimer = null;
+    state.firstChat = null;
+    state.firstTarget = null;
+}
+// (Re)start the wait when what it waits after changes; force restarts it (typing).
+function syncFirst(force = false) {
+    if (state.firstGen && !state.firstGen.swipe) return;
+    if (!firstReady()) { clearFirst(); return; }
+    const c = ctx();
+    const m = lastMessage();
+    const mins = settings().firstMin;
+    const target = `${chatKey()}|${c.chat.length}|${m.swipe_id ?? 0}|${mins}`;
+    if (!force && state.firstTimer && state.firstTarget === target) return;
+    clearFirst();
+    state.firstChat = chatKey();
+    state.firstTarget = target;
+    state.firstTimer = setTimeout(fireFirst, mins * 60000);
+}
+function firstBusy() {
+    return isGenerating() || state.flushing || state.ownGen || !!state.timer || !!state.pendingFire
+        || state.queue.length > 0 || !!(textarea()?.value || '').trim();
+}
+async function fireFirst() {
+    const chat = state.firstChat;
+    const target = state.firstTarget;
+    state.firstTimer = null;
+    if (chat !== chatKey() || !firstReady()) { clearFirst(); return; }
+    if (firstBusy()) {
+        // Typing, a reply, or another extension's generation: look again a little later.
+        state.firstTimer = setTimeout(fireFirst, FIRST_RETRY_MS);
+        return;
+    }
+    clearFirst();
+    const last = lastMessage();
+    state.firstGen = { mins: settings().firstMin, nr: noReplyKind(last), swipe: false, chat, target };
+    state.ownGen = true;
+    applyPrompt();
+    try {
+        await ctx().generate('normal', { automatic_trigger: true });
+    } catch (e) {
+        console.error('[Double Text] text first', e);
+    } finally {
+        state.firstGen = null;
+        state.ownGen = false;
+        applyPrompt();
+        renderBar();
+        syncFirst();
+    }
+}
+
 function stashDraft() {
     const ta = textarea();
     if (!ta) return;
@@ -547,8 +639,20 @@ function onGenerationStarted(type, _opts, dryRun) {
     if (type === 'quiet') return;
     state.sentFlag = false;
     if (type !== 'impersonate') {
-        state.lastGen = { messenger: state.on, mode: state.on ? state.mode : null };
+        // A new swipe or a regenerate of a text-first reply is made as text-first again.
+        // (Regenerate removes the old reply only after this event, so it is still the last message here.)
+        if ((type === 'swipe' || type === 'regenerate') && isTexting() && !state.firstGen) {
+            const chat = ctx().chat || [];
+            const last = chat[chat.length - 1];
+            if (last && !last.is_user && msgFirst(last)) {
+                const before = chat[chat.length - 2];
+                state.firstGen = { mins: settings().firstMin, nr: before && !before.is_user ? noReplyKind(before) : null, swipe: true, chat: chatKey() };
+                applyPrompt();
+            }
+        }
+        state.lastGen = { messenger: state.on, mode: state.on ? state.mode : null, first: !!state.firstGen && state.on && state.mode === 'text' };
         clearTimer();
+        clearFirst();
     }
 }
 function onMessageSent(id) {
@@ -566,8 +670,9 @@ function onMessageReceived(id, type) {
     if (!(type === undefined || type === null || type === '' || ['normal', 'swipe', 'regenerate'].includes(type))) return;
     // The reply is done: stop hiding the streamed text so it can be split right away.
     document.body.classList.remove('dt-gen');
+    if (state.firstGen?.swipe) { state.firstGen = null; applyPrompt(); }
     if (state.lastGen.messenger) {
-        markMsg(msg, state.lastGen.mode);
+        markMsg(msg, state.lastGen.mode, state.lastGen.first);
         if (state.on) {
             state.reveal = { id: Number(id), chat: chatKey(), shown: 1, count: 0 };
             scanChat();
@@ -597,6 +702,7 @@ function watchGenerating() {
 async function onIdle() {
     if (isGenerating()) return;
     document.body.classList.remove('dt-gen');
+    if (state.firstGen?.swipe) { state.firstGen = null; applyPrompt(); } // stopped or failed
     scanChat();
     if (state.on) {
         if (state.queue.length && state.queueChat === chatKey()) await flushQueue();
@@ -607,6 +713,7 @@ async function onIdle() {
         }
     }
     renderBar();
+    syncFirst();
 }
 
 // ---------- messages sent while the AI is replying ----------
@@ -869,7 +976,8 @@ function decorate(mesEl, force = false) {
         const split = true;
         const actions = msg.is_user || (split && settings().style === 'action');
         const time = formatTime(msg, id);
-        const sig = `${split ? 's' : 'w'}${actions ? 'a' : 'n'}${msg.is_user ? 'u' : 'c'}|${time}`;
+        const firstTag = !msg.is_user && msgFirst(msg) && settings().firstTag;
+        const sig = `${split ? 's' : 'w'}${actions ? 'a' : 'n'}${msg.is_user ? 'u' : 'c'}${firstTag ? 'f' : ''}|${time}`;
         const existing = text.querySelector(':scope > .dt-wrap');
         if (existing && !force && existing.dataset.sig === sig) { applyReveal(mesEl); return; }
         if (existing) unwrap(text);
@@ -929,6 +1037,9 @@ function decorate(mesEl, force = false) {
         }
         const lastBubbleRow = [...rows].reverse().find(r => !r.classList.contains('dt-row-action') && !r.classList.contains('dt-row-info') && !r.classList.contains('dt-row-panel'));
         if (time && lastBubbleRow) lastBubbleRow.append(h('span', { class: 'dt-time', text: time }));
+        // "Texted first": a small label above the first bubble (on the row, so it shows with that bubble).
+        const firstBubbleRow = rows.find(r => r.querySelector(':scope > .dt-bubble'));
+        if (firstTag && firstBubbleRow) { firstBubbleRow.classList.add('dt-row-first'); firstBubbleRow.dataset.tag = t('firstTag'); }
         wrap.append(...items);
         text.append(wrap);
         applyReveal(mesEl);
@@ -1827,12 +1938,14 @@ function langSelect(cls) {
 function setSetting(key, val) {
     const s = settings();
     if (key === 'waitSec') val = Math.min(30, Math.max(3, Number(val) || 8));
+    if (key === 'firstMin') val = firstMinutes(val);
     s[key] = val;
     save();
     if (key === 'style') { applyPrompt(); scanChat(true); }
     if (key === 'askNoInfo' || key === 'textAlert') applyPrompt();
     if (['scheme', 'showMyAvatar', 'plainBg', 'hideThinking', 'swipeShow', 'avatarSpot', 'tail'].includes(key)) { applyLook(); scanChat(true); }
-    if (key === 'clock' || key === 'panels') scanChat(true);
+    if (key === 'clock' || key === 'panels' || key === 'firstTag') scanChat(true);
+    if (key === 'firstText' || key === 'firstMin') syncFirst(true);
     if (key === 'replyMode' && val === 'manual') clearTimer();
     if (key === 'toggleSpot') ensureToggle();
     renderAll();
@@ -1918,6 +2031,14 @@ function buildModalBody() {
     const paceLabel = t(s.pace === 'slow' ? 'paceSlow' : s.pace === 'fast' ? 'paceFast' : 'paceNormal');
     const nextPace = s.pace === 'slow' ? 'normal' : s.pace === 'normal' ? 'fast' : 'slow';
     const onOff = (key) => seg(key, [[true, t('on')], [false, t('off')]]);
+    const firstSw = h('button', { class: `dt-switch${s.firstText ? ' dt-on' : ''}`, type: 'button', role: 'switch', 'aria-checked': String(!!s.firstText), 'aria-label': t('firstName'), onclick: () => setSetting('firstText', !s.firstText) }, h('span'));
+    const firstNum = h('input', { type: 'number', class: 'dt-num', min: String(FIRST_MIN), max: String(FIRST_MAX), step: '1', inputmode: 'numeric', value: String(s.firstMin), 'aria-label': t('firstMinName') });
+    firstNum.addEventListener('change', () => setSetting('firstMin', firstNum.value));
+    const firstWait = line(t('firstWaitName'), null, h('div', { class: 'dt-numrow' },
+        seg('firstMin', [[3, t('minUnit', { n: 3 })], [5, t('minUnit', { n: 5 })], [10, t('minUnit', { n: 10 })], [30, t('minUnit', { n: 30 })]]),
+        firstNum));
+    const firstTagLine = line(t('firstTagName'), t('firstTagNote'), onOff('firstTag'));
+    if (!s.firstText) { firstWait.classList.add('dt-dim'); firstTagLine.classList.add('dt-dim'); }
 
     return [
         modeCard(),
@@ -1927,6 +2048,9 @@ function buildModalBody() {
             section(t('timingName'), null, seg('replyMode', [['auto', t('timingAuto')], ['manual', t('timingManual')]]), waitRow),
             line(t('clockName'), null, seg('clock', [['real', t('clockReal')], ['story', t('clockStoryShort')]])),
             line(t('askNoInfoShort'), null, seg('askNoInfo', [[false, t('off')], [true, t('on')]])),
+            line(t('firstName'), t('firstNote'), firstSw),
+            firstWait,
+            firstTagLine,
             h('div', { class: 'dt-sec dt-sec-row' },
                 h('button', { class: 'dt-btn dt-wide', type: 'button', onclick: editPrompt }, t('editPrompt')),
                 h('button', { class: 'dt-btn dt-wide', type: 'button', onclick: () => setSetting('pace', nextPace) }, t('paceButton', { pace: paceLabel })))),
@@ -1998,6 +2122,8 @@ function buildPanel() {
     if (blocked) mode.disabled = true;
     mode.addEventListener('change', () => setMode(mode.value || null));
     const wait = h('input', { type: 'number', class: 'text_pole', min: '3', max: '30', step: '1', value: String(s.waitSec) });
+    const firstMin = h('input', { type: 'number', class: 'text_pole', min: String(FIRST_MIN), max: String(FIRST_MAX), step: '1', value: String(s.firstMin) });
+    firstMin.addEventListener('change', () => setSetting('firstMin', firstMin.value));
     wait.addEventListener('change', () => setSetting('waitSec', wait.value));
     const promptBox = (key, label) => {
         const ta = h('textarea', { class: 'text_pole textarea_compact', rows: '4' });
@@ -2037,6 +2163,10 @@ function buildPanel() {
         h('small', { class: 'dt-pdesc', text: t('clockDesc') }),
         noInfoBox(),
         h('small', { class: 'dt-pdesc', text: t('askNoInfoDesc') }),
+        boolBox('firstText', t('firstName')),
+        row(t('firstMinName'), firstMin),
+        boolBox('firstTag', t('firstTagName')),
+        h('small', { class: 'dt-pdesc', text: t('firstDesc') }),
         row(t('paceName'), select('pace', [['slow', t('paceSlow')], ['normal', t('paceNormal')], ['fast', t('paceFast')]])),
         promptBox('talk', t('promptTalkName')),
         promptBox('action', t('promptActionName')),
@@ -2079,6 +2209,7 @@ function mountPanel() {
 }
 
 function renderAll() {
+    syncFirst();
     queuePaint();
     ensureToggle();
     refreshTexting();
@@ -2090,6 +2221,11 @@ function renderAll() {
 // ---------- chat changes ----------
 async function onChatChanged() {
     clearTimer();
+    clearFirst();
+    // A text-first reply still being made belongs to the chat that was open: stop it.
+    if (state.firstGen && !state.firstGen.swipe && isGenerating()) {
+        try { ctx().stopGeneration?.(); } catch (e) { console.error('[Double Text] stop', e); }
+    }
     state.pendingFire = false;
     finishReveal();
     // Leaving: switch the look and preset back, but keep the room's own "on" flag.
@@ -2146,10 +2282,10 @@ async function init() {
     on(ev.MESSAGE_SENT, onMessageSent);
     on(ev.MESSAGE_RECEIVED, onMessageReceived);
     on(ev.CHARACTER_MESSAGE_RENDERED, onCharacterRendered);
-    on(ev.USER_MESSAGE_RENDERED, () => { queueScan(); refreshUnread(); renderBar(); });
+    on(ev.USER_MESSAGE_RENDERED, () => { queueScan(); refreshUnread(); renderBar(); syncFirst(); });
     on(ev.CHAT_CHANGED, onChatChanged);
     for (const name of [ev.MESSAGE_SWIPED, ev.MESSAGE_UPDATED, ev.MESSAGE_EDITED, ev.MESSAGE_DELETED, ev.MORE_MESSAGES_LOADED]) {
-        on(name, () => { queueScan(); refreshUnread(); renderBar(); });
+        on(name, () => { queueScan(); refreshUnread(); renderBar(); syncFirst(); });
     }
     const chatEl = document.getElementById('chat');
     if (chatEl) {
@@ -2158,6 +2294,7 @@ async function init() {
         chatEl.addEventListener('scroll', queueStick, { passive: true });
     }
     textarea()?.addEventListener('keydown', onKeyDown, true);
+    textarea()?.addEventListener('input', () => { if (state.firstTimer) syncFirst(true); }); // typing restarts the text-first wait
     watchGenerating();
     window.visualViewport?.addEventListener('resize', sizeModal);
     window.addEventListener('resize', sizeModal);
