@@ -84,13 +84,18 @@ body.dt-light {
 #dt_toggle.dt-active {
     opacity: 1;
 }
+/* on: a ring drawn around the emoji itself (em units follow the emoji's size, so it fits on phones and PCs alike) */
 #dt_toggle.dt-active::before {
     content: '';
     position: absolute;
-    inset: 15%;
-    border-radius: 8px;
-    background: rgba(63, 103, 158, 0.22);
-    box-shadow: inset 0 0 0 1.5px #5b84c4;
+    left: 50%;
+    top: 50%;
+    width: 0.86em;
+    height: 1.18em;
+    transform: translate(-50%, -50%);
+    border-radius: 0.22em;
+    background: rgba(63, 103, 158, 0.16);
+    box-shadow: 0 0 0 1.5px #5b84c4, 0 0 0 4px rgba(91, 132, 196, 0.22);
     pointer-events: none;
 }
 #dt_toggle { position: relative; }
@@ -861,7 +866,7 @@ body.dt-gen #chat .mes.dt-sms.last_mes[is_user="false"] .mes_block::after {
     background: var(--dt-panel-bg);
     border: 1px solid var(--dt-panel-line);
     color: var(--dt-panel-fg);
-    font-size: 15px;
+    font-size: var(--mainFontSize, 15px);
     padding-bottom: env(safe-area-inset-bottom);
     overflow: hidden;
 }
@@ -869,7 +874,7 @@ body.dt-gen #chat .mes.dt-sms.last_mes[is_user="false"] .mes_block::after {
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 8px 8px 8px 16px;
+    padding: 4px 6px 4px 14px;
     border-bottom: 1px solid var(--dt-panel-line);
 }
 /* text roles: title > item name > description */
@@ -895,13 +900,13 @@ body.dt-gen #chat .mes.dt-sms.last_mes[is_user="false"] .mes_block::after {
 #dt_modal .dt-body {
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 0 16px 12px;
+    padding: 0 14px 10px;
 }
 #dt_modal .dt-sec {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 12px 0;
+    gap: 5px;
+    padding: 8px 0;
     border-bottom: 1px solid var(--dt-panel-line);
 }
 #dt_modal .dt-sec-row {
@@ -925,8 +930,8 @@ body.dt-gen #chat .mes.dt-sms.last_mes[is_user="false"] .mes_block::after {
 #dt_modal .dt-ver { flex: none; }
 
 #dt_modal button.dt-x {
-    width: 40px;
-    height: 40px;
+    width: 32px;
+    height: 32px;
     flex: none;
     border: none !important;
     border-radius: 10px !important;
@@ -939,17 +944,17 @@ body.dt-gen #chat .mes.dt-sms.last_mes[is_user="false"] .mes_block::after {
     display: grid;
     grid-auto-columns: minmax(0, 1fr);
     grid-auto-flow: column;
-    gap: 4px;
-    padding: 3px;
-    border-radius: 10px;
+    gap: 3px;
+    padding: 2px;
+    border-radius: 8px;
     background: var(--dt-panel-field);
 }
 #dt_modal button.dt-segbtn {
-    height: 36px;
+    height: 28px;
     min-width: 0;
     padding: 0 6px;
     border: none !important;
-    border-radius: 8px !important;
+    border-radius: 6px !important;
     background: transparent !important;
     color: #c8cad0 !important;
     font: inherit;
@@ -968,9 +973,9 @@ body.dt-gen #chat .mes.dt-sms.last_mes[is_user="false"] .mes_block::after {
 #dt_modal button.dt-btn {
     flex: 1;
     min-width: 0;
-    height: 40px;
+    height: 30px;
     padding: 0 10px;
-    border-radius: 10px !important;
+    border-radius: 8px !important;
     border: 1px solid var(--dt-panel-field-line) !important;
     background: transparent !important;
     color: var(--dt-panel-fg) !important;
@@ -985,8 +990,8 @@ body.dt-gen #chat .mes.dt-sms.last_mes[is_user="false"] .mes_block::after {
 #dt_modal button.dt-switch {
     position: relative;
     flex: none;
-    width: 52px;
-    height: 30px;
+    width: 40px;
+    height: 22px;
     padding: 0;
     border: none !important;
     border-radius: 999px !important;
@@ -997,8 +1002,8 @@ body.dt-gen #chat .mes.dt-sms.last_mes[is_user="false"] .mes_block::after {
     position: absolute;
     top: 3px;
     left: 3px;
-    width: 24px;
-    height: 24px;
+    width: 16px;
+    height: 16px;
     border-radius: 50%;
     background: #fff;
     transition: left 0.15s;
@@ -1007,7 +1012,7 @@ body.dt-gen #chat .mes.dt-sms.last_mes[is_user="false"] .mes_block::after {
     background: var(--dt-accent) !important;
 }
 #dt_modal button.dt-switch.dt-on span {
-    left: 25px;
+    left: 21px;
 }
 #dt_modal .dt-range {
     display: flex;
@@ -1025,11 +1030,11 @@ body.dt-gen #chat .mes.dt-sms.last_mes[is_user="false"] .mes_block::after {
 #dt_modal select.dt-select {
     flex: 1;
     min-width: 0;
-    height: 40px;
+    height: 30px;
     -webkit-appearance: none !important;
     appearance: none !important;
     padding: 0 36px 0 12px !important;
-    border-radius: 10px !important;
+    border-radius: 8px !important;
     border: 1px solid var(--dt-panel-field-line) !important;
     background-color: var(--dt-panel-field) !important;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23b8bac0' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important;
@@ -1371,4 +1376,237 @@ body:not(.dt-on) #chat .mes.dt-sms.dt-noreply .mes_text { display: none; }
     background: var(--dt-pill-bg);
     color: var(--dt-fg);
     white-space: nowrap;
+}
+
+
+/* ---------- 0.1.20: 💬 short chat — the chat's full width, no phone box ---------- */
+body #chat#chat .mes.dt-sms.dt-talk,
+body.dt-plain #chat#chat .mes.dt-sms.dt-talk {
+    width: 100% !important;
+    background: transparent !important;
+    border-radius: 0 !important;
+}
+#chat#chat .mes.dt-sms.dt-talk.dt-sms-first {
+    margin-top: 6px !important;
+    padding-top: 34px !important;
+}
+#chat#chat .mes.dt-sms.dt-talk.dt-sms-last {
+    margin-bottom: 6px !important;
+}
+#chat#chat .mes.dt-sms.dt-talk.dt-sms-first.dt-newday {
+    padding-top: 64px !important;
+}
+#chat#chat .mes.dt-sms.dt-talk.dt-sms-first.dt-newday > .dt-day {
+    top: 36px;
+}
+/* thin start and end lines (no contact header) */
+#chat .mes.dt-sms.dt-talk > .dt-talk-start,
+#chat .mes.dt-sms.dt-talk > .dt-sms-end {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-family: var(--dt-font);
+    font-size: var(--dt-time-size);
+    color: var(--dt-dim);
+    pointer-events: none;
+}
+#chat .mes.dt-sms.dt-talk > .dt-talk-start { top: 8px; }
+#chat .mes.dt-sms.dt-talk > .dt-sms-end { bottom: 6px; }
+#chat .mes.dt-sms.dt-talk > .dt-talk-start::before,
+#chat .mes.dt-sms.dt-talk > .dt-talk-start::after,
+#chat .mes.dt-sms.dt-talk > .dt-sms-end::before,
+#chat .mes.dt-sms.dt-talk > .dt-sms-end::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--dt-bar-line);
+}
+#chat .mes.dt-sms.dt-talk > .dt-talk-start span,
+#chat .mes.dt-sms.dt-talk > .dt-sms-end span {
+    flex: none;
+    white-space: nowrap;
+}
+
+/* ---------- 0.1.20: "a text came" note above the input ---------- */
+#dt_bar.dt-shown:not(:has(.dt-gear)) {
+    font-family: var(--dt-font);
+}
+#dt_bar button.dt-alert {
+    height: 30px;
+    padding: 0 12px 0 10px;
+    border: 1px solid #8fb0e0 !important;
+    border-radius: 15px !important;
+    background: color-mix(in srgb, var(--dt-accent) 22%, var(--dt-pill-bg)) !important;
+    color: var(--dt-fg) !important;
+    font: inherit;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+#dt_bar .dt-alert-emo {
+    font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+    line-height: 1;
+}
+#dt_bar .dt-alert-go {
+    flex: none;
+    font-weight: 600;
+    color: #8fb4e8;
+    white-space: nowrap;
+}
+body.dt-light #dt_bar .dt-alert-go { color: #3f679e; }
+#dt_bar button.dt-alert-x {
+    flex: none;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: none !important;
+    background: transparent !important;
+    color: var(--dt-dim) !important;
+    font-size: 13px;
+    cursor: pointer;
+}
+/* the [text start] line itself is hidden on screen (the saved reply keeps it) */
+#chat .mes .mes_text .dt-alert-mark {
+    display: none !important;
+}
+
+/* ---------- 0.1.20: quick settings — the room's mode, groups ---------- */
+#dt_modal .dt-modecard {
+    margin: 10px 0 4px;
+    padding: 8px 10px 9px;
+    border-radius: 12px;
+    background: rgba(91, 132, 196, 0.16);
+    border: 1px solid rgba(107, 155, 220, 0.45);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+#dt_modal .dt-mtop {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+#dt_modal .dt-mname {
+    margin-right: auto;
+    font-weight: 700;
+    font-size: 0.95em;
+}
+#dt_modal .dt-mnow {
+    font-size: 0.78em;
+    padding: 2px 8px;
+    border-radius: 10px;
+    background: var(--dt-accent);
+    color: #fff;
+    white-space: nowrap;
+}
+#dt_modal .dt-mnow.dt-off {
+    background: #4a4f59;
+    color: #d5d7dc;
+}
+#dt_modal button.dt-moff {
+    height: 24px;
+    padding: 0 9px;
+    border-radius: 7px !important;
+    border: 1px solid #c4675b !important;
+    background: rgba(196, 103, 91, 0.22) !important;
+    color: #ffd9d3 !important;
+    font: inherit;
+    font-size: 0.78em;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+}
+#dt_modal button.dt-moff:disabled {
+    border-color: var(--dt-panel-field-line) !important;
+    background: transparent !important;
+    color: var(--dt-panel-dim) !important;
+    opacity: 0.6;
+    cursor: default;
+}
+#dt_modal .dt-mseg {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+}
+#dt_modal button.dt-mbtn {
+    height: 46px;
+    min-width: 0;
+    padding: 0 6px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    border-radius: 9px !important;
+    border: 1px solid var(--dt-panel-line) !important;
+    background: var(--dt-panel-field) !important;
+    color: #c8cad0 !important;
+    font: inherit;
+    font-size: 0.84em;
+    white-space: nowrap;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+#dt_modal button.dt-mbtn .dt-memo {
+    font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+    font-size: 1.25em;
+    line-height: 1;
+}
+#dt_modal button.dt-mbtn.dt-on {
+    background: var(--dt-accent) !important;
+    border-color: #6b9bdc !important;
+    color: #fff !important;
+    font-weight: 600;
+}
+#dt_modal button.dt-mbtn:disabled { opacity: 0.45; cursor: default; }
+#dt_modal .dt-sec-row .dt-seg {
+    flex: none;
+    grid-auto-columns: auto;
+}
+#dt_modal .dt-sec-row .dt-segbtn {
+    height: 26px;
+    padding: 0 9px;
+}
+#dt_modal .dt-sec-row .dt-selwrap { flex: none; min-width: 8.5em; }
+#dt_modal .dt-group {
+    border-bottom: 1px solid var(--dt-panel-line);
+}
+#dt_modal button.dt-ghead {
+    width: 100%;
+    height: 34px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border: none !important;
+    background: transparent !important;
+    color: var(--dt-panel-fg) !important;
+    font: inherit;
+    font-size: 0.9em;
+    font-weight: 600;
+    cursor: pointer;
+}
+#dt_modal .dt-garrow {
+    color: var(--dt-panel-dim);
+    transform: rotate(-90deg);
+    transition: transform 0.15s;
+}
+#dt_modal .dt-group.dt-open .dt-garrow { transform: none; }
+#dt_modal .dt-gbody {
+    display: none;
+    padding-left: 8px;
+    margin-bottom: 6px;
+    border-left: 2px solid var(--dt-panel-line);
+}
+#dt_modal .dt-group.dt-open .dt-gbody { display: block; }
+#dt_modal .dt-gbody > .dt-sec:last-child { border-bottom: none; }
+
+/* extensions panel: group headings */
+#dt_settings .dt-phead {
+    margin-top: 8px;
+    padding-top: 6px;
+    border-top: 1px solid var(--SmartThemeBorderColor, rgba(128, 128, 128, 0.3));
+    font-weight: 600;
 }

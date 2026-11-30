@@ -3,7 +3,8 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.19';
+const VERSION = '0.1.20';
+const GROUPS_KEY = 'double_text_groups_v1';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
 const SETTINGS_VERSION = 4;
@@ -31,6 +32,11 @@ const SHORT_HINT_RATE = 1 / 3;
 const NO_REPLY_LINE = '[Only in texting: if the story gives {{char}} a real reason not to answer right now, {{char}} may leave the messages unanswered this time. Then write nothing but [read] if {{char}} saw them and chose not to reply, or nothing but [unread] if {{char}} has not seen them yet. This should be rare; most of the time {{char}} replies.]';
 const NO_REPLY_RE = /^\*?\s*\[\s*(read|unread|읽음|안\s*읽음)\s*\]\s*\*?$/i;
 
+// "A text came" (off by default): only while neither mode is on. Judging rule only, no examples.
+const ALERT_LINE = '[Only if, in the story right now, {{char}} actually sends {{user}} a text message (or this world\'s way of messaging at a distance), end the reply with one last line that is only [text start]. Do not create such a moment for this; most replies have no such line.]';
+const ALERT_RE = /\[\s*text\s*start\s*\]/i;
+const ALERT_LINE_RE = /^[\s*_~`>]*\[\s*text\s*start\s*\][\s*_~`.]*$/i;
+
 const NO_INFO_LINE = '[Do not add status blocks, info panels, or any other extra sections. Only the text messages.]';
 
 const DEFAULTS = {
@@ -42,6 +48,7 @@ const DEFAULTS = {
     style: 'talk',
     switchKind: 'none',
     askNoInfo: false,
+    textAlert: false,
     clock: 'real',
     showMyAvatar: true,
     avatarSpot: 'above',
@@ -65,6 +72,8 @@ const PACE_MS = { slow: { base: 1100, per: 45, max: 3200 }, normal: { base: 700,
 const state = {
     ready: false,
     on: false,
+    mode: null, // 'talk' (short chat, scene as it is) or 'text' (texting) while on
+    alertGone: '', // the "a text came" note closed with ✕ (chat|message|swipe), on screen only
     busyToggle: false,
     timer: null,
     timerEnd: 0,
@@ -72,7 +81,7 @@ const state = {
     pendingFire: false,
     ownGen: false,
     sentFlag: false,
-    lastGen: { messenger: false },
+    lastGen: { messenger: false, mode: null },
     draft: null,
     queue: [],
     queueChat: null,
@@ -186,7 +195,13 @@ function applyPrompt() {
     const c = ctx();
     const s = settings();
     let text = state.on ? (s.style === 'action' ? s.prompts.action : s.prompts.talk) : '';
-    if (text) text = `${TEXTING_LINE}\n${text}`;
+    // Short chat keeps the scene as it is (the base instruction says so); texting adds the texting situation.
+    if (text && state.mode === 'text') text = `${TEXTING_LINE}\n${text}`;
+    if (!state.on && s.textAlert && !c.groupId && chatKey()) text = ALERT_LINE;
+    if (!state.on) {
+        try { c.setExtensionPrompt(PROMPT_KEY, text, 1, 0, false, 0); } catch (e) { console.error('[Double Text] prompt', e); }
+        return;
+    }
     if (text && s.askNoInfo) text += `\n${NO_INFO_LINE}`;
     if (text && state.shortHint) text += `\n${SHORT_HINT}`;
     if (text && state.allowSkip) text += `\n${NO_REPLY_LINE}`;
@@ -269,20 +284,37 @@ async function restorePreset() {
 }
 
 // ---------- mode on / off ----------
+// Two modes: 'talk' (short chat, the scene stays as it is, the chat's full width) and 'text' (texting, a phone-sized box).
 // ---------- per-chat memory: a small flag in this chat's metadata (the extension's own key) ----------
-function roomFlag() {
+// {on:true, v:1} from 0.1.12–0.1.19 means texting; 0.1.20 adds mode.
+function roomMode() {
     const md = ctx().chatMetadata;
-    return !!(md && md[MODULE] && md[MODULE].on === true);
+    const f = md && md[MODULE];
+    if (!f || f.on !== true) return null;
+    return f.mode === 'talk' ? 'talk' : 'text';
 }
-async function setRoomFlag(on, key) {
+// Mode of a message made while one was on (extra.double_text). Marks from before 0.1.20 have no mode: texting.
+function msgMode(msg) {
+    const x = msg?.extra?.[MODULE];
+    if (!x) return null;
+    return x.mode === 'talk' ? 'talk' : 'text';
+}
+function markMsg(msg, mode) {
+    if (!msg.extra || typeof msg.extra !== 'object') msg.extra = {};
+    msg.extra[MODULE] = mode === 'talk' ? { v: 1, mode: 'talk' } : { v: 1 };
+}
+async function setRoomFlag(mode, key) {
     const c = ctx();
     if (c.groupId || !key || key !== chatKey()) return; // never write into another chat
     const md = c.chatMetadata;
     if (!md || typeof md !== 'object') return;
     // the same chat can be reopening (A→B→A): the page is still empty then, and saving it would write an empty chat
     if (!Array.isArray(c.chat) || !c.chat.length || !md.integrity) return;
-    if (on) md[MODULE] = { on: true, v: 1 };
-    else if (md[MODULE]) delete md[MODULE];
+    if (mode) {
+        const cur = md[MODULE];
+        if (cur && cur.on === true && (cur.mode === 'talk' ? 'talk' : 'text') === mode) return;
+        md[MODULE] = mode === 'talk' ? { on: true, v: 1, mode: 'talk' } : { on: true, v: 1 };
+    } else if (md[MODULE]) delete md[MODULE];
     else return;
     try {
         if (typeof c.saveMetadata === 'function') await c.saveMetadata();
@@ -293,7 +325,7 @@ async function setRoomFlag(on, key) {
     }
 }
 
-async function turnOn({ fromRoom = false } = {}) {
+async function turnOn({ fromRoom = false, mode = 'text' } = {}) {
     if (state.on || state.busyToggle) return;
     const c = ctx();
     if (c.groupId) { if (!fromRoom) toast('info', 'groupOff'); return; }
@@ -304,12 +336,14 @@ async function turnOn({ fromRoom = false } = {}) {
         await switchOn();
         if (chatKey() !== key) { await restorePreset(); return; } // the chat changed while switching
         state.on = true;
+        state.mode = mode === 'talk' ? 'talk' : 'text';
         document.body.classList.add('dt-on');
+        document.body.classList.toggle('dt-mode-talk', state.mode === 'talk');
         applyLook();
         applyPrompt();
         refreshTexting();
         scanChat(true);
-        if (!fromRoom) await setRoomFlag(true, key);
+        if (!fromRoom) await setRoomFlag(state.mode, key);
     } finally {
         state.busyToggle = false;
         renderAll();
@@ -321,14 +355,15 @@ async function turnOff({ keepQueue = false, keepFlag = false } = {}) {
     try {
         const key = chatKey();
         state.on = false;
-        if (!keepFlag) await setRoomFlag(false, key);
+        state.mode = null;
+        if (!keepFlag) await setRoomFlag(null, key);
         clearTimer();
         state.pendingFire = false;
         finishReveal();
         applyPrompt();
-        document.body.classList.remove('dt-on', 'dt-gen');
+        document.body.classList.remove('dt-on', 'dt-gen', 'dt-mode-talk');
         refreshTexting();
-        // The texting part stays a message box; it only gets its "ended" line now.
+        // The part stays as it is (a message box, or wide bubbles); it only gets its "ended" line now.
         scanChat(true);
         if (!keepQueue) returnQueueToInput();
         state.queue = [];
@@ -338,7 +373,32 @@ async function turnOff({ keepQueue = false, keepFlag = false } = {}) {
         renderAll();
     }
 }
-function toggleMode() { return state.on ? turnOff() : turnOn(); }
+// Pick a mode (or null to turn off). Switching between the two modes keeps the preset and the held messages.
+async function setMode(mode) {
+    if (state.busyToggle) return;
+    if (!mode) return turnOff();
+    if (!state.on) return turnOn({ mode });
+    if (state.mode === mode) return;
+    const key = chatKey();
+    if (!key || ctx().groupId) return;
+    state.busyToggle = true;
+    try {
+        clearTimer();
+        state.pendingFire = false;
+        finishReveal();
+        state.mode = mode;
+        document.body.classList.toggle('dt-mode-talk', mode === 'talk');
+        applyPrompt();
+        refreshTexting();
+        scanChat(true);
+        await setRoomFlag(mode, key);
+    } finally {
+        state.busyToggle = false;
+        renderAll();
+    }
+}
+// The 📱 button is for texting only: off or short chat → texting, texting → off.
+function toggleMode() { return state.mode === 'text' ? turnOff() : setMode('text'); }
 
 // Messenger colors: follow how bright the SillyTavern theme's text is, unless picked.
 function themeIsDark() {
@@ -487,7 +547,7 @@ function onGenerationStarted(type, _opts, dryRun) {
     if (type === 'quiet') return;
     state.sentFlag = false;
     if (type !== 'impersonate') {
-        state.lastGen = { messenger: state.on };
+        state.lastGen = { messenger: state.on, mode: state.on ? state.mode : null };
         clearTimer();
     }
 }
@@ -497,8 +557,7 @@ function onMessageSent(id) {
     if (!state.on) return;
     const msg = ctx().chat?.[Number(id)];
     if (!msg || !msg.is_user || msg.is_system) return;
-    if (!msg.extra || typeof msg.extra !== 'object') msg.extra = {};
-    msg.extra[MODULE] = { v: 1 };
+    markMsg(msg, state.mode);
 }
 
 function onMessageReceived(id, type) {
@@ -508,8 +567,7 @@ function onMessageReceived(id, type) {
     // The reply is done: stop hiding the streamed text so it can be split right away.
     document.body.classList.remove('dt-gen');
     if (state.lastGen.messenger) {
-        if (!msg.extra || typeof msg.extra !== 'object') msg.extra = {};
-        msg.extra[MODULE] = { v: 1 };
+        markMsg(msg, state.lastGen.mode);
         if (state.on) {
             state.reveal = { id: Number(id), chat: chatKey(), shown: 1, count: 0 };
             scanChat();
@@ -526,6 +584,7 @@ function onCharacterRendered(id) {
     const el = document.querySelector(`#chat .mes[mesid="${Number(id)}"]`);
     if (el) decorate(el, true);
     if (state.on && state.reveal && state.reveal.id === Number(id)) startReveal();
+    if (!state.on) { queuePaint(); renderBar(); } // the "a text came" note
 }
 
 function watchGenerating() {
@@ -650,7 +709,8 @@ function isBlankNode(n) {
 const MEDIA_SEL = 'img, video, audio, svg, canvas, iframe, picture, object, embed, input, button, select, textarea';
 const UNSEEN_TAGS = new Set(['STYLE', 'SCRIPT', 'TEMPLATE', 'LINK', 'META', 'NOSCRIPT']);
 function hasVisible(n) {
-    if (n.nodeType === 3) return !!n.textContent.trim();
+    if (n.nodeType === 3) return !!n.textContent.trim() && !ALERT_LINE_RE.test(n.textContent.trim());
+    if (n.nodeType === 1 && n.classList.contains('dt-alert-mark')) return false;
     if (n.nodeType !== 1 || UNSEEN_TAGS.has(n.tagName) || n.tagName === 'BR' || n.tagName === 'HR') return false;
     if (n.matches(MEDIA_SEL) || n.matches(WIDGET_SEL)) return true;
     for (const k of n.childNodes) if (hasVisible(k)) return true;
@@ -767,7 +827,7 @@ function lastNoReply() {
 function queuePaint() {
     if (state.paintQueued) return;
     state.paintQueued = true;
-    requestAnimationFrame(() => { state.paintQueued = false; paintNoReply(); });
+    requestAnimationFrame(() => { state.paintQueued = false; paintNoReply(); hideAlertMarks(); });
 }
 // Works with messenger mode on or off: on, the message is hidden; off, a small grey line stands in for it.
 function paintNoReply() {
@@ -906,41 +966,44 @@ function setAvatarName(mesEl, msg) {
 // Everything here is on screen only.
 function segMembers() {
     const chat = ctx().chat || [];
+    // Each entry is the part's mode ('talk' / 'text') or false.
     const inSeg = new Array(chat.length).fill(false);
     let run = [];
     // My messages before a marked reply: if any of them is marked, only those (newer chats); else all (older chats).
-    const closeRun = (replyMarked) => {
-        if (replyMarked && run.length && !run.some(i => chat[i].extra?.[MODULE])) run.forEach(i => { inSeg[i] = true; });
+    const closeRun = (replyMode) => {
+        if (replyMode && run.length && !run.some(i => chat[i].extra?.[MODULE])) run.forEach(i => { inSeg[i] = replyMode; });
         run = [];
     };
     for (let i = 0; i < chat.length; i++) {
         const m = chat[i];
         if (!m || m.is_system) { closeRun(false); continue; }
-        const marked = !!m.extra?.[MODULE];
-        inSeg[i] = marked;
-        if (m.is_user) run.push(i); else closeRun(marked);
+        const mode = msgMode(m);
+        inSeg[i] = mode || false;
+        if (m.is_user) run.push(i); else closeRun(mode);
     }
     closeRun(false);
     // The reply being written right now joins the part it answers.
     const last = chat.length - 1;
-    if (state.on && last >= 0 && document.body.classList.contains('dt-gen') && chat[last] && !chat[last].is_user && !chat[last].is_system) inSeg[last] = true;
+    if (state.on && last >= 0 && document.body.classList.contains('dt-gen') && chat[last] && !chat[last].is_user && !chat[last].is_system) inSeg[last] = state.mode;
     return inSeg;
 }
 function clearPart(el) {
     unwrap(el.querySelector('.mes_text'));
-    el.querySelectorAll(':scope .dt-avname, :scope > .dt-day, :scope > .dt-sms-top, :scope > .dt-sms-end').forEach(x => x.remove());
-    el.classList.remove('dt-sms', 'dt-sms-first', 'dt-sms-last', 'dt-sms-closed', 'dt-unread', 'dt-cont', 'dt-tools-open', 'dt-newday');
+    el.querySelectorAll(':scope .dt-avname, :scope > .dt-day, :scope > .dt-sms-top, :scope > .dt-sms-end, :scope > .dt-talk-start').forEach(x => x.remove());
+    el.classList.remove('dt-sms', 'dt-talk', 'dt-sms-first', 'dt-sms-last', 'dt-sms-closed', 'dt-unread', 'dt-cont', 'dt-tools-open', 'dt-newday');
 }
 // light: class changes only (used while a reply streams in, when bubbles are not split).
 function scanChat(force = false, light = false) {
     if (!state.ready) return;
     const inSeg = segMembers();
     const els = document.querySelectorAll('#chat .mes');
-    if (!inSeg.includes(true) && !document.querySelector('#chat .mes.dt-sms')) { queueStick(); return; }
+    if (!inSeg.some(Boolean) && !document.querySelector('#chat .mes.dt-sms')) { queueStick(); return; }
     els.forEach((el) => {
-        const sms = !!inSeg[Number(el.getAttribute('mesid'))] && el.getAttribute('is_system') !== 'true';
-        if (!sms) { if (el.classList.contains('dt-sms')) clearPart(el); return; }
+        const mode = el.getAttribute('is_system') !== 'true' ? inSeg[Number(el.getAttribute('mesid'))] : false;
+        if (!mode) { if (el.classList.contains('dt-sms')) clearPart(el); return; }
         if (!el.classList.contains('dt-sms')) el.classList.add('dt-sms');
+        const talk = mode === 'talk';
+        if (el.classList.contains('dt-talk') !== talk) el.classList.toggle('dt-talk', talk);
         if (!light) decorate(el, force);
     });
     refreshParts(inSeg);
@@ -959,15 +1022,28 @@ function refreshParts(inSeg) {
         const id = Number(el.getAttribute('mesid'));
         const prev = near(id, -1);
         const next = near(id, 1);
-        const first = prev < 0 || !inSeg[prev];
-        const last = next < 0 || !inSeg[next];
-        const closed = last && (next >= 0 || !state.on);
+        const mode = inSeg[id];
+        const talk = mode === 'talk';
+        // A part ends where the mode changes too (short chat → texting).
+        const first = prev < 0 || inSeg[prev] !== mode;
+        const last = next < 0 || inSeg[next] !== mode;
+        const closed = last && (next >= 0 || !state.on || state.mode !== mode);
         el.classList.toggle('dt-sms-first', first);
         el.classList.toggle('dt-sms-last', last);
         el.classList.toggle('dt-sms-closed', closed);
         // header + start date
         let top = el.querySelector(':scope > .dt-sms-top');
-        if (first) {
+        // Short chat: no contact header, a thin "💬 Short chat" line instead.
+        let talkTop = el.querySelector(':scope > .dt-talk-start');
+        if (first && talk) {
+            top?.remove();
+            top = null;
+            if (!talkTop) { talkTop = h('div', { class: 'dt-talk-start', 'aria-hidden': 'true' }, h('span')); el.prepend(talkTop); }
+            setText(talkTop.firstElementChild, t('talkStart'));
+        } else {
+            talkTop?.remove();
+        }
+        if (first && !talk) {
             if (!top) {
                 top = h('div', { class: 'dt-sms-top', 'aria-hidden': 'true' },
                     h('div', { class: 'dt-sms-head' },
@@ -1008,8 +1084,8 @@ function refreshParts(inSeg) {
         // "ended"
         let end = el.querySelector(':scope > .dt-sms-end');
         if (closed) {
-            if (!end) { end = h('div', { class: 'dt-sms-end', 'aria-hidden': 'true' }); el.append(end); }
-            setText(end, t('smsEnd'));
+            if (!end) { end = h('div', { class: 'dt-sms-end', 'aria-hidden': 'true' }, h('span')); el.append(end); }
+            setText(end.firstElementChild, t(talk ? 'talkEnd' : 'smsEnd'));
         } else {
             end?.remove();
         }
@@ -1030,7 +1106,7 @@ function paintStick() {
     try {
         const chatEl = document.getElementById('chat');
         let bar = document.getElementById('dt_stick');
-        const firsts = chatEl ? chatEl.querySelectorAll(':scope > .mes.dt-sms.dt-sms-first') : [];
+        const firsts = chatEl ? chatEl.querySelectorAll(':scope > .mes.dt-sms.dt-sms-first:not(.dt-talk)') : [];
         const cr = chatEl?.getBoundingClientRect();
         if (!firsts.length || !cr || cr.height < 80) { bar?.remove(); return; }
         let hit = null;
@@ -1062,7 +1138,7 @@ function paintStick() {
         setText(bar.querySelector('.dt-sms-name'), hit.head.querySelector('.dt-sms-name')?.textContent || '');
         const start = hit.f.querySelector(':scope > .dt-sms-top .dt-sms-start')?.textContent || '';
         setText(bar.querySelector('.dt-sms-sub'), [t('headSub'), start].filter(Boolean).join(' · '));
-        const open = state.on && !hit.end.classList.contains('dt-sms-closed');
+        const open = isTexting() && !hit.end.classList.contains('dt-sms-closed');
         const pill = bar.querySelector('.dt-stick-pill');
         setText(pill, t('chipMode'));
         pill.style.display = open ? '' : 'none';
@@ -1180,7 +1256,7 @@ function refreshUnread() {
             if (noReplyKind(m) === 'unread') continue;
             break;
         }
-        document.querySelector(`#chat .mes.dt-sms[mesid="${i}"]`)?.classList.add('dt-unread');
+        document.querySelector(`#chat .mes.dt-sms:not(.dt-talk)[mesid="${i}"]`)?.classList.add('dt-unread');
     }
 }
 
@@ -1244,7 +1320,7 @@ function keepBottom() {
 
 // ---------- texting extras (while 📱 is on) ----------
 // A banner when a reply arrives while the chat is not being watched. On screen only; nothing is saved.
-const isTexting = () => state.on;
+const isTexting = () => state.on && state.mode === 'text';
 
 function charInfo() {
     const c = ctx();
@@ -1504,6 +1580,75 @@ function refreshTexting() {
     if (!isTexting()) { hideBanner(true); state.away = null; }
 }
 
+// ---------- "a text came" (off by default) ----------
+// While neither mode is on, the AI may end a reply with a [text start] line when {{char}} really texts {{user}} in
+// the story. A note above the input asks before switching; nothing changes unless it is pressed. The line stays in
+// the saved reply (as written) and is only hidden on screen.
+function hasAlertMark(msg) {
+    if (!msg || msg.is_user || msg.is_system) return false;
+    const raw = String(msg.mes || '');
+    if (!ALERT_RE.test(raw)) return false;
+    // The mark counts on its own line (stars, tags or other markdown around it are fine).
+    return raw.split('\n').some(l => ALERT_LINE_RE.test(l.replace(/<[^>]*>/g, '').trim()));
+}
+// The note shows for the last reply only, while it is the last message (sending anything or swiping it away ends it).
+function alertTarget() {
+    if (state.on || !settings().textAlert || isGenerating()) return null;
+    const c = ctx();
+    if (c.groupId) return null;
+    const key = chatKey();
+    const chat = c.chat || [];
+    if (!key || !chat.length) return null;
+    const id = chat.length - 1;
+    const msg = chat[id];
+    if (!hasAlertMark(msg)) return null;
+    const tag = `${key}|${id}|${msg.swipe_id ?? 0}`;
+    return tag === state.alertGone ? null : { id, tag };
+}
+function renderAlert(bar, alert) {
+    const row = h('div', { class: 'dt-barrow' });
+    const pill = h('button', { class: 'dt-pill dt-alert', type: 'button', onclick: () => setMode('text') },
+        h('span', { class: 'dt-alert-emo', 'aria-hidden': 'true', text: '📱' }),
+        h('span', { class: 'dt-status', text: t('alertText') }),
+        h('b', { class: 'dt-alert-go', text: t('alertGo') }));
+    const x = h('button', { class: 'dt-alert-x', type: 'button', 'aria-label': t('alertClose'), title: t('alertClose'), onclick: () => { state.alertGone = alert.tag; renderBar(); } }, '✕');
+    row.append(pill, x);
+    bar.append(row);
+}
+// Hide the [text start] line on screen (display only). A line that is only the mark is hidden as a whole;
+// a mark at the end of other text is wrapped and hidden.
+function hideAlertMarks() {
+    try {
+        const chat = ctx().chat || [];
+        document.querySelectorAll('#chat .mes').forEach(el => {
+            const msg = chat[Number(el.getAttribute('mesid'))];
+            if (!msg || !ALERT_RE.test(String(msg.mes || '')) || el.querySelector('.edit_textarea')) return;
+            const text = el.querySelector('.mes_text');
+            if (!text) return;
+            for (const b of text.querySelectorAll('p, div, li, em, i, strong, b, span, code')) {
+                if (b.closest('.dt-alert-mark')) continue;
+                if (ALERT_LINE_RE.test(b.textContent.trim()) && !b.querySelector('img, video, iframe, button, input')) b.classList.add('dt-alert-mark');
+            }
+            const walker = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);
+            const hits = [];
+            for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+                if (ALERT_RE.test(n.textContent) && !n.parentElement?.closest('.dt-alert-mark')) hits.push(n);
+            }
+            for (const n of hits) {
+                const m = n.textContent.match(ALERT_RE);
+                if (!m) continue;
+                const after = n.splitText(m.index);
+                after.splitText(m[0].length);
+                const span = h('span', { class: 'dt-alert-mark' });
+                after.replaceWith(span);
+                span.append(after);
+            }
+        });
+    } catch (e) {
+        console.error('[Double Text] text alert mark', e);
+    }
+}
+
 // ---------- status bar above the input ----------
 function ensureBar() {
     let bar = document.getElementById('dt_bar');
@@ -1518,15 +1663,20 @@ function chipText() {
     const s = settings();
     if (s.restore?.kind === 'profile') return t('chipProfile');
     if (s.restore?.kind === 'preset') return t('chipPreset');
-    return t('chipMode');
+    return t(state.mode === 'talk' ? 'chipTalk' : 'chipMode');
 }
 function renderBar() {
     const bar = ensureBar();
     if (!bar) return;
     bar.replaceChildren();
-    bar.classList.toggle('dt-shown', state.on);
     renderQueueButton();
-    if (!state.on) return;
+    if (!state.on) {
+        const alert = alertTarget();
+        bar.classList.toggle('dt-shown', !!alert);
+        if (alert) renderAlert(bar, alert);
+        return;
+    }
+    bar.classList.add('dt-shown');
 
     if (state.queue.length && state.queueChat === chatKey()) {
         const q = h('div', { class: 'dt-queue' });
@@ -1615,13 +1765,14 @@ function ensureToggle() {
         if (btn) {
             btn.title = t('toggleTitle');
             btn.setAttribute('aria-label', t('toggleTitle'));
-            btn.setAttribute('aria-pressed', String(state.on));
-            btn.classList.toggle('dt-active', state.on);
+            btn.setAttribute('aria-pressed', String(isTexting()));
+            btn.classList.toggle('dt-active', isTexting());
             btn.classList.toggle('dt-disabled', !!ctx().groupId);
         }
     }
     ensureMenuItem();
 }
+// The wand menu item opens the settings window (pick a mode there).
 function ensureMenuItem() {
     const menu = document.getElementById('extensionsMenu');
     if (!menu) return;
@@ -1630,14 +1781,13 @@ function ensureMenuItem() {
         item = h('div', { id: 'dt_menu_item', class: 'list-group-item flex-container flexGap5 interactable', role: 'button', tabindex: '0' },
             h('div', { class: 'fa-fw fa-solid fa-mobile-screen-button extensionsMenuExtensionButton' }),
             h('span', { class: 'dt-menu-label' }));
-        item.addEventListener('click', () => toggleMode());
+        item.addEventListener('click', () => openModal());
+        item.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openModal(); } });
         menu.append(item);
     }
-    item.querySelector('.dt-menu-label').textContent = `${t('toggleTitle')} · ${t(state.on ? 'stateOn' : 'stateOff')}`;
-    item.title = t('toggleTitle');
-    item.setAttribute('aria-pressed', String(state.on));
+    item.querySelector('.dt-menu-label').textContent = t('menuSettings');
+    item.title = t('menuSettings');
     item.classList.toggle('dt-active', state.on);
-    item.classList.toggle('dt-disabled', !!ctx().groupId);
 }
 
 // ---------- settings UI (quick settings + extensions panel share one store) ----------
@@ -1680,7 +1830,7 @@ function setSetting(key, val) {
     s[key] = val;
     save();
     if (key === 'style') { applyPrompt(); scanChat(true); }
-    if (key === 'askNoInfo') applyPrompt();
+    if (key === 'askNoInfo' || key === 'textAlert') applyPrompt();
     if (['scheme', 'showMyAvatar', 'plainBg', 'hideThinking', 'swipeShow', 'avatarSpot', 'tail'].includes(key)) { applyLook(); scanChat(true); }
     if (key === 'clock' || key === 'panels') scanChat(true);
     if (key === 'replyMode' && val === 'manual') clearTimer();
@@ -1708,12 +1858,54 @@ function section(name, desc, ...controls) {
         ...controls,
         desc ? h('div', { class: 'dt-desc', text: desc }) : null);
 }
+// Groups in the quick settings window open or closed: this browser only (not a setting).
+function groupOpen(name, dflt) {
+    try { const v = JSON.parse(localStorage.getItem(GROUPS_KEY) || '{}')[name]; return typeof v === 'boolean' ? v : dflt; } catch { return dflt; }
+}
+function setGroupOpen(name, open) {
+    try {
+        const all = JSON.parse(localStorage.getItem(GROUPS_KEY) || '{}') || {};
+        all[name] = open;
+        localStorage.setItem(GROUPS_KEY, JSON.stringify(all));
+    } catch { /* ignore */ }
+}
+function group(name, label, dflt, ...children) {
+    const open = groupOpen(name, dflt);
+    const head = h('button', { class: 'dt-ghead', type: 'button', 'aria-expanded': String(open) },
+        h('span', { text: label }), h('span', { class: 'dt-garrow', 'aria-hidden': 'true', text: '▾' }));
+    const box = h('div', { class: `dt-group${open ? ' dt-open' : ''}` }, head, h('div', { class: 'dt-gbody' }, ...children));
+    head.addEventListener('click', () => {
+        const now = !box.classList.contains('dt-open');
+        box.classList.toggle('dt-open', now);
+        head.setAttribute('aria-expanded', String(now));
+        setGroupOpen(name, now);
+    });
+    return box;
+}
+// One line: name (and a short note) on the left, small buttons on the right.
+function line(name, note, control) {
+    return h('div', { class: 'dt-sec dt-sec-row' },
+        h('div', { class: 'dt-grow' }, h('div', { class: 'dt-name', text: name }), note ? h('div', { class: 'dt-desc', text: note }) : null),
+        control);
+}
+function modeCard() {
+    const c = ctx();
+    const blocked = !!c.groupId || !chatKey();
+    const cur = state.on ? state.mode : null;
+    const pick = (mode) => { if (!blocked) setMode(cur === mode ? null : mode); };
+    const btn = (mode, emo, label) => h('button', {
+        class: `dt-mbtn${cur === mode ? ' dt-on' : ''}`, type: 'button', 'aria-pressed': String(cur === mode), disabled: blocked || undefined, onclick: () => pick(mode),
+    }, h('span', { class: 'dt-memo', 'aria-hidden': 'true', text: emo }), h('span', { text: label }));
+    const now = h('span', { class: `dt-mnow${cur ? '' : ' dt-off'}`, text: cur === 'talk' ? t('nowTalk') : cur === 'text' ? t('nowText') : t('nowOff') });
+    const off = h('button', { class: 'dt-moff', type: 'button', disabled: !cur || undefined, onclick: () => setMode(null) }, t('turnOff'));
+    return h('div', { class: 'dt-modecard' },
+        h('div', { class: 'dt-mtop' }, h('span', { class: 'dt-mname', text: t('roomModeName') }), now, off),
+        h('div', { class: 'dt-mseg' }, btn('talk', '💬', t('modeTalk')), btn('text', '📱', t('modeText'))),
+        h('div', { class: 'dt-desc', text: blocked ? t(c.groupId ? 'groupOff' : 'noChat') : t('roomModeDesc') }));
+}
 function buildModalBody() {
     const s = settings();
-    const sw = h('button', { class: `dt-switch${state.on ? ' dt-on' : ''}`, type: 'button', role: 'switch', 'aria-checked': String(state.on), 'aria-label': t('modeName'), onclick: () => toggleMode() }, h('span'));
-    const modeRow = h('div', { class: 'dt-sec dt-sec-row' },
-        h('div', { class: 'dt-grow' }, h('div', { class: 'dt-name', text: t('modeName') }), h('div', { class: 'dt-desc', text: t('modeDesc') })),
-        sw);
+    const alertSw = h('button', { class: `dt-switch${s.textAlert ? ' dt-on' : ''}`, type: 'button', role: 'switch', 'aria-checked': String(!!s.textAlert), 'aria-label': t('alertName'), onclick: () => setSetting('textAlert', !s.textAlert) }, h('span'));
     const range = h('input', { type: 'range', min: '3', max: '30', step: '1', value: String(s.waitSec), 'aria-label': t('waitName') });
     const rangeVal = h('span', { class: 'dt-rangeval', text: t('secUnit', { n: s.waitSec }) });
     range.addEventListener('input', () => { rangeVal.textContent = t('secUnit', { n: range.value }); });
@@ -1725,26 +1917,31 @@ function buildModalBody() {
         : h('div', { class: 'dt-selwrap' }, targetSelect(s.switchKind, 'dt-select'));
     const paceLabel = t(s.pace === 'slow' ? 'paceSlow' : s.pace === 'fast' ? 'paceFast' : 'paceNormal');
     const nextPace = s.pace === 'slow' ? 'normal' : s.pace === 'normal' ? 'fast' : 'slow';
+    const onOff = (key) => seg(key, [[true, t('on')], [false, t('off')]]);
 
     return [
-        modeRow,
-        section(t('clockName'), t('clockDesc'), seg('clock', [['real', t('clockReal')], ['story', t('clockStory')]])),
-        section(t('styleName'), t('styleDesc'), seg('style', [['talk', t('styleTalk')], ['action', t('styleAction')]])),
-        section(t('timingName'), t('waitDesc'), seg('replyMode', [['auto', t('timingAuto')], ['manual', t('timingManual')]]), waitRow),
-        section(t('schemeName'), null, seg('scheme', [['auto', t('schemeAuto')], ['light', t('schemeLight')], ['dark', t('schemeDark')]])),
-        section(t('avatarSpotName'), null, seg('avatarSpot', [['above', t('avatarAbove')], ['side', t('avatarSide')]])),
-        section(t('myAvatarName'), null, seg('showMyAvatar', [[true, t('on')], [false, t('off')]])),
-        section(t('tailName'), null, seg('tail', [[true, t('on')], [false, t('off')]])),
-        section(t('plainBgName'), t('plainBgDesc'), seg('plainBg', [[true, t('on')], [false, t('off')]])),
-        section(t('hideThinkingName'), t('hideThinkingDesc'), seg('hideThinking', [[true, t('on')], [false, t('off')]])),
-        section(t('swipeName'), t('swipeDesc'), seg('swipeShow', [['tidy', t('swipeTidy')], ['fold', t('swipeFold')], ['keep', t('swipeKeep')]])),
-        section(t('spotName'), t('spotDesc'), seg('toggleSpot', [['right', t('spotRight')], ['input', t('spotInput')], ['menu', t('spotMenu')]])),
-        section(t('askNoInfoName'), t('askNoInfoDesc'), seg('askNoInfo', [[false, t('off')], [true, t('on')]])),
-        section(t('switchName'), switchDesc(), seg('switchKind', [['none', t('switchNone')], ['preset', t('switchPreset')], ['profile', t('switchProfile')]]), target),
-        h('div', { class: 'dt-sec dt-sec-row' },
-            h('button', { class: 'dt-btn dt-wide', type: 'button', onclick: editPrompt }, t('editPrompt')),
-            h('button', { class: 'dt-btn dt-wide', type: 'button', onclick: () => setSetting('pace', nextPace) }, t('paceButton', { pace: paceLabel }))),
-        section(t('langName'), null, h('div', { class: 'dt-selwrap' }, langSelect('dt-select'))),
+        modeCard(),
+        line(t('alertName'), t('alertNote'), alertSw),
+        group('talk', t('groupTalk'), true,
+            line(t('styleName'), null, seg('style', [['talk', t('styleTalk')], ['action', t('styleActionShort')]])),
+            section(t('timingName'), null, seg('replyMode', [['auto', t('timingAuto')], ['manual', t('timingManual')]]), waitRow),
+            line(t('clockName'), null, seg('clock', [['real', t('clockReal')], ['story', t('clockStoryShort')]])),
+            line(t('askNoInfoShort'), null, seg('askNoInfo', [[false, t('off')], [true, t('on')]])),
+            h('div', { class: 'dt-sec dt-sec-row' },
+                h('button', { class: 'dt-btn dt-wide', type: 'button', onclick: editPrompt }, t('editPrompt')),
+                h('button', { class: 'dt-btn dt-wide', type: 'button', onclick: () => setSetting('pace', nextPace) }, t('paceButton', { pace: paceLabel })))),
+        group('look', t('groupLook'), false,
+            line(t('schemeShort'), null, seg('scheme', [['auto', t('schemeAuto')], ['light', t('schemeLight')], ['dark', t('schemeDark')]])),
+            line(t('avatarSpotName'), null, seg('avatarSpot', [['above', t('avatarAboveShort')], ['side', t('avatarSideShort')]])),
+            line(t('myAvatarShort'), t('bothModes'), onOff('showMyAvatar')),
+            line(t('tailName'), null, onOff('tail')),
+            line(t('plainBgShort'), null, onOff('plainBg')),
+            line(t('hideThinkingName'), null, onOff('hideThinking')),
+            line(t('swipeName'), null, seg('swipeShow', [['tidy', t('swipeTidy')], ['fold', t('swipeFold')], ['keep', t('swipeKeep')]]))),
+        group('more', t('groupMore'), false,
+            section(t('spotName'), null, seg('toggleSpot', [['right', t('spotRight')], ['input', t('spotInputShort')], ['menu', t('spotMenuShort')]])),
+            section(t('switchName'), null, seg('switchKind', [['none', t('switchNone')], ['preset', t('switchPreset')], ['profile', t('switchProfile')]]), target),
+            line(t('langName'), null, h('div', { class: 'dt-selwrap' }, langSelect('dt-select')))),
         h('div', { class: 'dt-foot' }, h('span', { text: t('fullSettings') }), h('span', { class: 'dt-ver', text: `v${VERSION}` })),
     ];
 }
@@ -1792,9 +1989,14 @@ function buildPanel() {
         sel.addEventListener('change', () => setSetting(key, sel.value));
         return sel;
     };
-    const mode = h('input', { type: 'checkbox' });
-    mode.checked = state.on;
-    mode.addEventListener('change', () => { mode.checked !== state.on && toggleMode(); });
+    const blocked = !!ctx().groupId || !chatKey();
+    const mode = h('select', { class: 'text_pole' },
+        h('option', { value: '', text: t('nowOff') }),
+        h('option', { value: 'talk', text: `💬 ${t('modeTalk')}` }),
+        h('option', { value: 'text', text: `📱 ${t('modeText')}` }));
+    mode.value = state.on ? state.mode : '';
+    if (blocked) mode.disabled = true;
+    mode.addEventListener('change', () => setMode(mode.value || null));
     const wait = h('input', { type: 'number', class: 'text_pole', min: '3', max: '30', step: '1', value: String(s.waitSec) });
     wait.addEventListener('change', () => setSetting('waitSec', wait.value));
     const promptBox = (key, label) => {
@@ -1819,16 +2021,31 @@ function buildPanel() {
         return h('label', { class: 'checkbox_label' }, cb, h('span', { text: t('askNoInfoName') }));
     };
     const target = s.switchKind === 'none' ? null : row(t(s.switchKind === 'preset' ? 'presetSelect' : 'profileSelect'), targetSelect(s.switchKind, 'text_pole'));
+    const head = (key) => h('div', { class: 'dt-phead', text: t(key) });
     root.replaceChildren(h('div', { class: 'dt-pbody' },
-        h('label', { class: 'checkbox_label' }, mode, h('span', { text: t('modeName') })),
-        h('small', { class: 'dt-pdesc', text: t('modeDesc') }),
-        row(t('clockName'), select('clock', [['real', t('clockReal')], ['story', t('clockStory')]])),
-        h('small', { class: 'dt-pdesc', text: t('clockDesc') }),
+        row(t('roomModeName'), mode),
+        h('small', { class: 'dt-pdesc', text: blocked ? t(ctx().groupId ? 'groupOff' : 'noChat') : t('roomModeDescLong') }),
+        boolBox('textAlert', t('alertName')),
+        h('small', { class: 'dt-pdesc', text: t('alertDesc') }),
+        head('groupTalk'),
         row(t('styleName'), select('style', [['talk', t('styleTalk')], ['action', t('styleAction')]])),
         h('small', { class: 'dt-pdesc', text: t('styleDesc') }),
+        row(t('timingName'), select('replyMode', [['auto', t('timingAuto')], ['manual', t('timingManual')]])),
+        row(`${t('waitName')} (${t('secUnit', { n: '' }).trim() || 's'})`, wait),
+        h('small', { class: 'dt-pdesc', text: t('waitDesc') }),
+        row(t('clockName'), select('clock', [['real', t('clockReal')], ['story', t('clockStory')]])),
+        h('small', { class: 'dt-pdesc', text: t('clockDesc') }),
+        noInfoBox(),
+        h('small', { class: 'dt-pdesc', text: t('askNoInfoDesc') }),
+        row(t('paceName'), select('pace', [['slow', t('paceSlow')], ['normal', t('paceNormal')], ['fast', t('paceFast')]])),
+        promptBox('talk', t('promptTalkName')),
+        promptBox('action', t('promptActionName')),
+        h('small', { class: 'dt-pdesc', text: t('promptDesc') }),
+        head('groupLook'),
         row(t('schemeName'), select('scheme', [['auto', t('schemeAuto')], ['light', t('schemeLight')], ['dark', t('schemeDark')]])),
         row(t('avatarSpotName'), select('avatarSpot', [['above', t('avatarAbove')], ['side', t('avatarSide')]])),
         boolBox('showMyAvatar', t('myAvatarName')),
+        h('small', { class: 'dt-pdesc', text: t('bothModes') }),
         boolBox('tail', t('tailName')),
         boolBox('plainBg', t('plainBgName')),
         h('small', { class: 'dt-pdesc', text: t('plainBgDesc') }),
@@ -1838,19 +2055,12 @@ function buildPanel() {
         h('small', { class: 'dt-pdesc', text: t('swipeDesc') }),
         row(t('panelName'), select('panels', [['show', t('panelShow')], ['fold', t('panelFold')]])),
         h('small', { class: 'dt-pdesc', text: t('panelDesc') }),
+        head('groupMore'),
         row(t('spotName'), select('toggleSpot', [['right', t('spotRight')], ['input', t('spotInput')], ['menu', t('spotMenu')]])),
         h('small', { class: 'dt-pdesc', text: t('spotDesc') }),
-        row(t('timingName'), select('replyMode', [['auto', t('timingAuto')], ['manual', t('timingManual')]])),
-        row(`${t('waitName')} (${t('secUnit', { n: '' }).trim() || 's'})`, wait),
-        row(t('paceName'), select('pace', [['slow', t('paceSlow')], ['normal', t('paceNormal')], ['fast', t('paceFast')]])),
-        noInfoBox(),
-        h('small', { class: 'dt-pdesc', text: t('askNoInfoDesc') }),
         row(t('switchName'), select('switchKind', [['none', t('switchNone')], ['preset', t('switchPreset')], ['profile', t('switchProfile')]])),
         target,
         h('small', { class: 'dt-pdesc', text: switchDesc() }),
-        promptBox('talk', t('promptTalkName')),
-        promptBox('action', t('promptActionName')),
-        h('small', { class: 'dt-pdesc', text: t('promptDesc') }),
         row(t('langName'), langSelect('text_pole')),
         h('small', { class: 'dt-pdesc', text: `${t('version')} ${VERSION}` }),
     ));
@@ -1887,8 +2097,11 @@ async function onChatChanged() {
     state.queue = [];
     state.queueChat = null;
     restorePendingForChat();
-    // Entering a room that had texting on turns it back on.
-    if (roomFlag()) await turnOn({ fromRoom: true });
+    state.alertGone = '';
+    // Entering a room that had a mode on turns it back on.
+    const mode = roomMode();
+    if (mode) await turnOn({ fromRoom: true, mode });
+    applyPrompt(); // the "a text came" line follows the room too
     scanChat(true);
     renderAll();
 }
@@ -1954,7 +2167,8 @@ async function init() {
     applyLook();
     applyPrompt();
     if (settings().restore) await restorePreset();
-    if (roomFlag()) await turnOn({ fromRoom: true });
+    const mode = roomMode();
+    if (mode) await turnOn({ fromRoom: true, mode });
     scanChat(true);
     renderAll();
 }
