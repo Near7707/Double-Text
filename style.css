@@ -1,4 +1,5 @@
-/* Double Text — messenger mode. Everything is scoped to body.dt-on or #dt_* so turning it off restores the normal chat. */
+/* Double Text — texting. The message box look is scoped to #chat .mes.dt-sms (messages of a texting part),
+   the rest to body.dt-on (while 📱 is on) or #dt_*. Other messages keep the user's theme. */
 
 body {
     --dt-user-bg: #3f679e;
@@ -30,6 +31,11 @@ body {
     --dt-name-size: 0.8em;
     --dt-time-size: 0.72em;
     --dt-bubble-max: min(78%, 36em);
+    /* the message box: about a phone's width, centred */
+    --dt-box-w: 400px;
+    --dt-box-gap: 8px;
+    --dt-box-radius: 22px;
+    --dt-top-h: 74px;
 }
 /* phones: less empty space at the sides, wider bubbles */
 @media (max-width: 1000px) {
@@ -37,9 +43,8 @@ body {
         --dt-row-pad: 6px 6px 2px;
         --dt-bubble-max: 85%;
     }
-    body.dt-on #chat#chat {
-        padding-left: 0 !important;
-        padding-right: 0 !important;
+    body {
+        --dt-box-gap: 4px;
     }
 }
 body.dt-light {
@@ -71,20 +76,19 @@ body.dt-light {
     color: #8fb4e8;
 }
 
-/* ---------- chat in messenger mode ---------- */
-body.dt-on #chat .mes {
-    background: transparent !important;
+/* ---------- messages of a texting part ---------- */
+#chat .mes.dt-sms {
     border: none !important;
     box-shadow: none !important;
 }
-body.dt-on #chat .mes .mes_timer,
-body.dt-on #chat .mes .tokenCounterDisplay,
-body.dt-on #chat .mes .mesIDDisplay,
-body.dt-on #chat .mes .timestamp {
+#chat .mes.dt-sms .mes_timer,
+#chat .mes.dt-sms .tokenCounterDisplay,
+#chat .mes.dt-sms .mesIDDisplay,
+#chat .mes.dt-sms .timestamp {
     display: none !important;
 }
 /* Same sender again: keep the avatar's width for alignment, drop its height and the name row. */
-body.dt-on #chat .mes.dt-cont .mesAvatarWrapper {
+#chat .mes.dt-sms.dt-cont .mesAvatarWrapper {
     visibility: hidden !important;
     height: 0 !important;
     min-height: 0 !important;
@@ -95,66 +99,62 @@ body.dt-on #chat .mes.dt-cont .mesAvatarWrapper {
     overflow: hidden !important;
 }
 /* Name row: buttons and extension icons stay folded until the bubble is tapped (or while editing). */
-body.dt-on #chat .mes[is_user="true"]:not(.dt-tools-open):not(:has(.edit_textarea)) .ch_name,
-body.dt-on #chat .mes.dt-cont:not(.dt-tools-open):not(:has(.edit_textarea)) .ch_name {
+#chat .mes.dt-sms[is_user="true"]:not(.dt-tools-open):not(:has(.edit_textarea)) .ch_name,
+#chat .mes.dt-sms.dt-cont:not(.dt-tools-open):not(:has(.edit_textarea)) .ch_name {
     display: none !important;
 }
-body.dt-on #chat .mes:not(.dt-tools-open):not(:has(.edit_textarea)) .ch_name *:not(.name_text):not(:has(.name_text)) {
+#chat .mes.dt-sms:not(.dt-tools-open):not(:has(.edit_textarea)) .ch_name *:not(.name_text):not(:has(.name_text)) {
     display: none !important;
 }
-body.dt-on #chat .mes.dt-tools-open .mes_buttons {
+#chat .mes.dt-sms.dt-tools-open .mes_buttons {
     display: flex !important;
 }
-body.dt-on:not(.dt-myav) #chat .mes[is_user="true"] .name_text {
+body:not(.dt-myav) #chat .mes.dt-sms[is_user="true"] .name_text {
     display: none !important;
 }
 
 /* ---------- messenger look: wins over the user's theme inside the chat only ---------- */
-body.dt-on.dt-plain #chat {
-    background: var(--dt-bg) !important;
-    background-image: none !important;
-}
-body.dt-on #chat .mes,
-body.dt-on #chat .mes .mes_block,
-body.dt-on #chat .mes .ch_name,
-body.dt-on #chat .mes .mes_text {
+#chat .mes.dt-sms,
+#chat .mes.dt-sms .mes_block,
+#chat .mes.dt-sms .ch_name,
+#chat .mes.dt-sms .mes_text {
     border: none !important;
     box-shadow: none !important;
     outline: none !important;
     text-shadow: none !important;
 }
-body.dt-on #chat .mes .mes_block,
-body.dt-on #chat .mes .mes_text {
+#chat .mes.dt-sms .mes_block,
+#chat .mes.dt-sms .mes_text {
     background: transparent !important;
 }
-body.dt-on #chat .mes .mes_text,
-body.dt-on #chat .mes .mes_text :not(code):not(pre):not(kbd):not(samp),
-body.dt-on #chat .mes .name_text,
+#chat .mes.dt-sms .mes_text,
+#chat .mes.dt-sms .mes_text :not(code):not(pre):not(kbd):not(samp),
+#chat .mes.dt-sms .name_text,
 body.dt-on #dt_bar {
     font-family: var(--dt-font) !important;
 }
-body.dt-on #chat .mes .name_text {
+#chat .mes.dt-sms .name_text {
     font-size: var(--dt-name-size) !important;
     font-weight: 500 !important;
     color: var(--dt-dim) !important;
 }
-body.dt-on #chat .mes .dt-bubble {
+#chat .mes.dt-sms .dt-bubble {
     color: var(--dt-fg) !important;
 }
-body.dt-on #chat .mes[is_user="true"] .dt-bubble {
+#chat .mes.dt-sms[is_user="true"] .dt-bubble {
     color: var(--dt-user-fg) !important;
 }
 /* text inside a bubble takes the bubble's color, except windows other extensions draw there (they keep theirs) */
-body.dt-on #chat .mes .dt-bubble :not(:is(.sblink-qblock, [role="button"], [role="dialog"], [tabindex])):not(:is(.sblink-qblock, [role="button"], [role="dialog"], [tabindex]) *) {
+#chat .mes.dt-sms .dt-bubble :not(:is(.sblink-qblock, [role="button"], [role="dialog"], [tabindex])):not(:is(.sblink-qblock, [role="button"], [role="dialog"], [tabindex]) *) {
     color: inherit !important;
 }
-body.dt-on #chat .mes .mes_text {
+#chat .mes.dt-sms .mes_text {
     align-self: stretch !important;
     width: 100%;
     box-sizing: border-box;
 }
-body.dt-on #chat .mes .dt-bubble em,
-body.dt-on #chat .mes .dt-bubble i {
+#chat .mes.dt-sms .dt-bubble em,
+#chat .mes.dt-sms .dt-bubble i {
     font-style: italic;
 }
 /* ---------- message rows: in messenger mode Double Text lays them out itself ----------
@@ -164,40 +164,46 @@ body.dt-on #chat .mes .dt-bubble i {
    Body hooks for later styles: dt-skin-* (colors/shape variables), dt-lay-bubbles (this layout),
    dt-av-top (avatar at the top of a same-sender run).
    #chat#chat raises priority above theme rules that also use #chat. */
-body.dt-on #chat#chat .mes {
+#chat#chat .mes.dt-sms {
     display: flex !important;
     flex-direction: row !important;
     flex-wrap: nowrap !important;
     align-items: flex-start !important;
     gap: var(--dt-avatar-gap) !important;
     float: none !important;
-    width: 100% !important;
-    max-width: 100% !important;
-    margin: 0 !important;
+    box-sizing: border-box !important;
+    width: min(var(--dt-box-w), calc(100% - 2 * var(--dt-box-gap))) !important;
+    max-width: none !important;
+    margin: 0 auto !important;
     padding: var(--dt-row-pad) !important;
     border-radius: 0 !important;
+    background: color-mix(in srgb, var(--dt-bg) 78%, transparent) !important;
+    background-image: none !important;
 }
-body.dt-on #chat#chat .mes.dt-cont {
+body.dt-plain #chat#chat .mes.dt-sms {
+    background: var(--dt-bg) !important;
+}
+#chat#chat .mes.dt-sms.dt-cont {
     padding-top: 0 !important;
 }
-body.dt-on.dt-lay-bubbles.dt-myav #chat#chat .mes[is_user="true"] {
+body.dt-lay-bubbles.dt-myav #chat#chat .mes.dt-sms[is_user="true"] {
     flex-direction: row-reverse !important;
 }
 /* theme decorations on the row, the name line and the avatar box (tape, stickers, divider lines) */
-body.dt-on #chat#chat .mes::before,
-body.dt-on #chat#chat .mes::after,
-body.dt-on #chat#chat .mes .ch_name::before,
-body.dt-on #chat#chat .mes .ch_name::after,
+#chat#chat .mes.dt-sms::before,
+#chat#chat .mes.dt-sms::after,
+#chat#chat .mes.dt-sms .ch_name::before,
+#chat#chat .mes.dt-sms .ch_name::after,
 /* an avatar frame drawn by another extension on the avatar box (Facets) stays */
-body.dt-on #chat#chat .mes .mesAvatarWrapper:not(:has(img[data-facets-frame]))::before,
-body.dt-on #chat#chat .mes .mesAvatarWrapper:not(:has(img[data-facets-frame]))::after,
-body.dt-on.hideChatAvatars #chat#chat .mes .mesAvatarWrapper::before,
-body.dt-on.hideChatAvatars #chat#chat .mes .mesAvatarWrapper::after {
+#chat#chat .mes.dt-sms .mesAvatarWrapper:not(:has(img[data-facets-frame]))::before,
+#chat#chat .mes.dt-sms .mesAvatarWrapper:not(:has(img[data-facets-frame]))::after,
+body.hideChatAvatars #chat#chat .mes.dt-sms .mesAvatarWrapper::before,
+body.hideChatAvatars #chat#chat .mes.dt-sms .mesAvatarWrapper::after {
     content: none !important;
     display: none !important;
 }
 /* the avatar box: only as wide as the avatar, no header-bar background or padding */
-body.dt-on #chat#chat .mes .mesAvatarWrapper {
+#chat#chat .mes.dt-sms .mesAvatarWrapper {
     display: none !important;
     flex: 0 0 auto !important;
     flex-direction: column !important;
@@ -213,23 +219,23 @@ body.dt-on #chat#chat .mes .mesAvatarWrapper {
     border-radius: 0 !important;
     box-shadow: none !important;
 }
-body.dt-on:not(.hideChatAvatars) #chat#chat .mes[is_user="false"] .mesAvatarWrapper,
-body.dt-on.dt-myav:not(.hideChatAvatars) #chat#chat .mes[is_user="true"] .mesAvatarWrapper {
+body:not(.hideChatAvatars) #chat#chat .mes.dt-sms[is_user="false"] .mesAvatarWrapper,
+body.dt-myav:not(.hideChatAvatars) #chat#chat .mes.dt-sms[is_user="true"] .mesAvatarWrapper {
     display: flex !important;
 }
-body.dt-on #chat#chat .mes .mesAvatarWrapper .avatar {
+#chat#chat .mes.dt-sms .mesAvatarWrapper .avatar {
     float: none !important;
     flex: 0 0 auto !important;
     margin: 0 !important;
 }
 /* several messages from the same sender: the avatar hangs down beside them instead of pushing the next one down
    (index.js adds space under the run when the run is shorter than the avatar) */
-body.dt-on.dt-av-top #chat#chat .mes:not(.dt-cont):has(+ .mes.dt-cont) .mesAvatarWrapper {
+body.dt-av-top #chat#chat .mes.dt-sms:not(.dt-cont):has(+ .mes.dt-cont) .mesAvatarWrapper {
     height: 0 !important;
     overflow: visible !important;
 }
 /* the bubble column: no theme padding, margins or reserved swipe space */
-body.dt-on #chat#chat .mes .mes_block {
+#chat#chat .mes.dt-sms .mes_block {
     display: block !important;
     flex: 1 1 auto !important;
     width: auto !important;
@@ -241,22 +247,22 @@ body.dt-on #chat#chat .mes .mes_block {
     border: none !important;
     box-shadow: none !important;
 }
-body.dt-on #chat#chat .mes.last_mes[is_user="false"] .mes_block {
+#chat#chat .mes.dt-sms.last_mes[is_user="false"] .mes_block {
     padding-bottom: 26px !important;
 }
 /* swipe arrows: "tidy" hides the 1/1 counter when there is only one reply, "fold" shows them on tap */
-body.dt-swipe-tidy #chat .mes:not(.swipes_visible) .swipes-counter {
+body.dt-swipe-tidy #chat .mes.dt-sms:not(.swipes_visible) .swipes-counter {
     visibility: hidden !important;
 }
-body.dt-swipe-fold #chat .mes:not(.dt-tools-open) :is(.swipe_left, .swipe_right, .swipes-counter) {
+body.dt-swipe-fold #chat .mes.dt-sms:not(.dt-tools-open) :is(.swipe_left, .swipe_right, .swipes-counter) {
     opacity: 0 !important;
     visibility: hidden !important;
     pointer-events: none !important;
 }
-body.dt-swipe-fold #chat#chat .mes.last_mes[is_user="false"]:not(.dt-tools-open) .mes_block {
+body.dt-swipe-fold #chat#chat .mes.dt-sms.last_mes[is_user="false"]:not(.dt-tools-open) .mes_block {
     padding-bottom: 0 !important;
 }
-body.dt-on #chat#chat .mes .ch_name {
+#chat#chat .mes.dt-sms .ch_name {
     min-height: 0 !important;
     min-width: 0 !important;
     margin: 0 0 3px !important;
@@ -265,10 +271,10 @@ body.dt-on #chat#chat .mes .ch_name {
     border: none !important;
     border-radius: 0 !important;
 }
-body.dt-on #chat#chat .mes .ch_name .flex-container {
+#chat#chat .mes.dt-sms .ch_name .flex-container {
     min-width: 0 !important;
 }
-body.dt-on #chat#chat .mes .name_text {
+#chat#chat .mes.dt-sms .name_text {
     width: auto !important;
     max-width: 100% !important;
     padding: 0 !important;
@@ -279,36 +285,36 @@ body.dt-on #chat#chat .mes .name_text {
     text-overflow: ellipsis !important;
     vertical-align: bottom;
 }
-body.dt-on #chat#chat .mes .mes_text {
+#chat#chat .mes.dt-sms .mes_text {
     margin: 0 !important;
     padding: 0 !important;
 }
-body.dt-on #chat#chat .mes .dt-bubble p,
-body.dt-on #chat#chat .mes .dt-action p {
+#chat#chat .mes.dt-sms .dt-bubble p,
+#chat#chat .mes.dt-sms .dt-action p {
     margin: 0 !important;
 }
-body.dt-on #chat#chat .mes .dt-bubble p + p {
+#chat#chat .mes.dt-sms .dt-bubble p + p {
     margin-top: 0.6em !important;
 }
 /* my avatar on: my name shows too, on the first message of a run, on the right */
-body.dt-on.dt-myav #chat#chat .mes[is_user="true"]:not(.dt-cont) .ch_name {
+body.dt-myav #chat#chat .mes.dt-sms[is_user="true"]:not(.dt-cont) .ch_name {
     display: flex !important;
     flex-direction: row !important;
     justify-content: flex-end !important;
 }
-body.dt-on.dt-myav #chat#chat .mes[is_user="true"]:not(.dt-cont) .ch_name > .flex-container,
-body.dt-on.dt-myav #chat#chat .mes[is_user="true"]:not(.dt-cont) .ch_name .alignItemsBaseline {
+body.dt-myav #chat#chat .mes.dt-sms[is_user="true"]:not(.dt-cont) .ch_name > .flex-container,
+body.dt-myav #chat#chat .mes.dt-sms[is_user="true"]:not(.dt-cont) .ch_name .alignItemsBaseline {
     flex: 0 1 auto !important;
     flex-direction: row !important;
     justify-content: flex-end !important;
 }
-body.dt-on #chat#chat .mes[is_user="false"] .mes_block .ch_name .name_text,
-body.dt-on.dt-myav #chat#chat .mes[is_user="true"] .mes_block .ch_name .name_text {
+#chat#chat .mes.dt-sms[is_user="false"] .mes_block .ch_name .name_text,
+body.dt-myav #chat#chat .mes.dt-sms[is_user="true"] .mes_block .ch_name .name_text {
     display: inline-block !important;
 }
 /* SillyTavern puts the theme's text glow on every element; it blurs text on the messenger bubbles */
-body.dt-on #chat#chat .mes,
-body.dt-on #chat#chat .mes * {
+#chat#chat .mes.dt-sms,
+#chat#chat .mes.dt-sms * {
     text-shadow: none !important;
 }
 
@@ -318,55 +324,55 @@ body.dt-on #chat#chat .mes * {
 #chat .dt-avname {
     display: none;
 }
-body.dt-on.dt-av-above #chat#chat .mes {
+body.dt-av-above #chat#chat .mes.dt-sms {
     flex-direction: column !important;
     align-items: flex-start !important;
     gap: 4px !important;
 }
-body.dt-on.dt-lay-bubbles.dt-av-above #chat#chat .mes[is_user="true"] {
+body.dt-lay-bubbles.dt-av-above #chat#chat .mes.dt-sms[is_user="true"] {
     flex-direction: column !important;
     align-items: flex-end !important;
 }
-body.dt-on.dt-av-above #chat#chat .mes .mes_block {
+body.dt-av-above #chat#chat .mes.dt-sms .mes_block {
     flex: 0 0 auto !important;
     width: 100% !important;
 }
-body.dt-on.dt-av-above #chat#chat .mes .mesAvatarWrapper {
+body.dt-av-above #chat#chat .mes.dt-sms .mesAvatarWrapper {
     flex-direction: row !important;
     align-items: flex-end !important;
     gap: 6px !important;
     max-width: 100% !important;
 }
-body.dt-on.dt-av-above #chat#chat .mes[is_user="true"] .mesAvatarWrapper {
+body.dt-av-above #chat#chat .mes.dt-sms[is_user="true"] .mesAvatarWrapper {
     flex-direction: row-reverse !important;
 }
-body.dt-on.dt-av-above #chat#chat .mes.dt-cont .mesAvatarWrapper {
+body.dt-av-above #chat#chat .mes.dt-sms.dt-cont .mesAvatarWrapper {
     display: none !important;
 }
 /* "hide chat avatars" in SillyTavern: the name line stays, the picture goes */
-body.dt-on.dt-av-above.hideChatAvatars #chat#chat .mes[is_user="false"]:not(.dt-cont) .mesAvatarWrapper,
-body.dt-on.dt-av-above.dt-myav.hideChatAvatars #chat#chat .mes[is_user="true"]:not(.dt-cont) .mesAvatarWrapper {
+body.dt-av-above.hideChatAvatars #chat#chat .mes.dt-sms[is_user="false"]:not(.dt-cont) .mesAvatarWrapper,
+body.dt-av-above.dt-myav.hideChatAvatars #chat#chat .mes.dt-sms[is_user="true"]:not(.dt-cont) .mesAvatarWrapper {
     display: flex !important;
 }
-body.dt-on.dt-av-above.hideChatAvatars #chat#chat .mes .mesAvatarWrapper .avatar {
+body.dt-av-above.hideChatAvatars #chat#chat .mes.dt-sms .mesAvatarWrapper .avatar {
     display: none !important;
 }
 /* the name sits outside the avatar box, so the box is only as big as the picture
    and frames drawn around the box by other extensions stay on the picture */
-body.dt-on.dt-av-above:not(.hideChatAvatars) #chat#chat .mes .mesAvatarWrapper {
+body.dt-av-above:not(.hideChatAvatars) #chat#chat .mes.dt-sms .mesAvatarWrapper {
     position: relative !important;
 }
-body.dt-on.dt-av-above:not(.hideChatAvatars) #chat#chat .mes .dt-avname {
+body.dt-av-above:not(.hideChatAvatars) #chat#chat .mes.dt-sms .dt-avname {
     position: absolute;
     bottom: 0;
     left: calc(100% + 6px);
 }
-body.dt-on.dt-av-above:not(.hideChatAvatars) #chat#chat .mes[is_user="true"] .dt-avname {
+body.dt-av-above:not(.hideChatAvatars) #chat#chat .mes.dt-sms[is_user="true"] .dt-avname {
     left: auto;
     right: calc(100% + 6px);
     text-align: right;
 }
-body.dt-on.dt-av-above #chat#chat .mes .dt-avname {
+body.dt-av-above #chat#chat .mes.dt-sms .dt-avname {
     display: block;
     min-width: 0;
     max-width: 60vw;
@@ -379,21 +385,21 @@ body.dt-on.dt-av-above #chat#chat .mes .dt-avname {
     overflow: hidden;
     text-overflow: ellipsis;
 }
-body.dt-on.dt-av-above #chat#chat .mes:not(.dt-tools-open):not(:has(.edit_textarea)) .ch_name {
+body.dt-av-above #chat#chat .mes.dt-sms:not(.dt-tools-open):not(:has(.edit_textarea)) .ch_name {
     display: none !important;
 }
-body.dt-on.dt-av-above #chat#chat .mes[is_user] .mes_block .ch_name .name_text {
+body.dt-av-above #chat#chat .mes.dt-sms[is_user] .mes_block .ch_name .name_text {
     display: none !important;
 }
 
-body.dt-on .dt-wrap {
+#chat .dt-wrap {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
     gap: var(--dt-bubble-gap);
     width: 100%;
 }
-body.dt-on .mes[is_user="true"] .dt-wrap {
+#chat .mes[is_user="true"] .dt-wrap {
     align-items: flex-end;
 }
 
@@ -433,15 +439,15 @@ body.dt-tail.dt-on .dt-wrap {
     padding-left: 8px;
     padding-right: 8px;
 }
-body.dt-tail #chat .mes:not(:has(+ .mes.dt-cont)) .dt-row:has(> .dt-bubble):not(:has(~ .dt-row > .dt-bubble)) > .dt-bubble {
+body.dt-tail #chat .mes.dt-sms:not(:has(+ .mes.dt-cont)) .dt-row:has(> .dt-bubble):not(:has(~ .dt-row > .dt-bubble)) > .dt-bubble {
     position: relative;
     border-bottom-left-radius: 4px;
 }
-body.dt-tail #chat .mes[is_user="true"]:not(:has(+ .mes.dt-cont)) .dt-row:has(> .dt-bubble):not(:has(~ .dt-row > .dt-bubble)) > .dt-bubble {
+body.dt-tail #chat .mes.dt-sms[is_user="true"]:not(:has(+ .mes.dt-cont)) .dt-row:has(> .dt-bubble):not(:has(~ .dt-row > .dt-bubble)) > .dt-bubble {
     border-bottom-left-radius: var(--dt-bubble-radius);
     border-bottom-right-radius: 4px;
 }
-body.dt-tail #chat .mes:not(:has(+ .mes.dt-cont)) .dt-row:has(> .dt-bubble):not(:has(~ .dt-row > .dt-bubble)) > .dt-bubble::after {
+body.dt-tail #chat .mes.dt-sms:not(:has(+ .mes.dt-cont)) .dt-row:has(> .dt-bubble):not(:has(~ .dt-row > .dt-bubble)) > .dt-bubble::after {
     content: "";
     position: absolute;
     bottom: -1px;
@@ -453,10 +459,10 @@ body.dt-tail #chat .mes:not(:has(+ .mes.dt-cont)) .dt-row:has(> .dt-bubble):not(
     pointer-events: none;
 }
 /* the other side's bubble has a thin border, so its tail gets one too */
-body.dt-tail #chat .mes[is_user="false"]:not(:has(+ .mes.dt-cont)) .dt-row:has(> .dt-bubble):not(:has(~ .dt-row > .dt-bubble)) > .dt-bubble::after {
+body.dt-tail #chat .mes.dt-sms[is_user="false"]:not(:has(+ .mes.dt-cont)) .dt-row:has(> .dt-bubble):not(:has(~ .dt-row > .dt-bubble)) > .dt-bubble::after {
     bottom: 0;
 }
-body.dt-tail #chat .mes[is_user="false"]:not(:has(+ .mes.dt-cont)) .dt-row:has(> .dt-bubble):not(:has(~ .dt-row > .dt-bubble)) > .dt-bubble::before {
+body.dt-tail #chat .mes.dt-sms[is_user="false"]:not(:has(+ .mes.dt-cont)) .dt-row:has(> .dt-bubble):not(:has(~ .dt-row > .dt-bubble)) > .dt-bubble::before {
     content: "";
     position: absolute;
     bottom: -1px;
@@ -467,7 +473,7 @@ body.dt-tail #chat .mes[is_user="false"]:not(:has(+ .mes.dt-cont)) .dt-row:has(>
     clip-path: path('M7 0 C7 9 5 13 0 16 L14 16 L14 0 Z');
     pointer-events: none;
 }
-body.dt-tail #chat .mes[is_user="true"]:not(:has(+ .mes.dt-cont)) .dt-row:has(> .dt-bubble):not(:has(~ .dt-row > .dt-bubble)) > .dt-bubble::after {
+body.dt-tail #chat .mes.dt-sms[is_user="true"]:not(:has(+ .mes.dt-cont)) .dt-row:has(> .dt-bubble):not(:has(~ .dt-row > .dt-bubble)) > .dt-bubble::after {
     left: auto;
     right: -7px;
     background: var(--dt-user-bg);
@@ -510,22 +516,22 @@ body.dt-tail #chat .mes[is_user="true"]:not(:has(+ .mes.dt-cont)) .dt-row:has(> 
 .dt-action p { margin: 0; }
 
 /* thinking box: lined up with the bubbles; hidden unless the bubble is tapped (setting) */
-body.dt-on #chat#chat .mes .mes_reasoning_details {
+#chat#chat .mes.dt-sms .mes_reasoning_details {
     margin-left: 0 !important;
     margin-right: 0 !important;
     max-width: var(--dt-bubble-max);
 }
-body.dt-on #chat#chat .mes .mes_reasoning_header {
+#chat#chat .mes.dt-sms .mes_reasoning_header {
     margin-left: 0 !important;
     margin-right: 0 !important;
 }
-body.dt-on.dt-nothink #chat .mes:not(.dt-tools-open):not(:has(textarea)) .mes_reasoning_details {
+body.dt-nothink #chat .mes.dt-sms:not(.dt-tools-open):not(:has(textarea)) .mes_reasoning_details {
     display: none !important;
 }
 
 /* time only on the last message of a run from the same sender */
-body.dt-on #chat .mes[is_user="true"]:has(+ .mes[is_user="true"]) .dt-time,
-body.dt-on #chat .mes[is_user="false"]:has(+ .mes[is_user="false"]) .dt-time {
+#chat .mes.dt-sms[is_user="true"]:not(.dt-sms-last):has(+ .mes.dt-sms[is_user="true"]) .dt-time,
+#chat .mes.dt-sms[is_user="false"]:not(.dt-sms-last):has(+ .mes.dt-sms[is_user="false"]) .dt-time {
     display: none;
 }
 /* folded info block */
@@ -577,7 +583,7 @@ body.dt-on #chat .mes[is_user="false"]:has(+ .mes[is_user="false"]) .dt-time {
 }
 
 /* read receipt "1" on each of the user's bubbles until the AI starts replying */
-body.dt-on .mes.dt-unread .dt-row:not(.dt-row-action)::before {
+#chat .mes.dt-sms.dt-unread .dt-row:not(.dt-row-action)::before {
     content: '1';
     order: 1;
     flex: none;
@@ -585,7 +591,7 @@ body.dt-on .mes.dt-unread .dt-row:not(.dt-row-action)::before {
     font-weight: 700;
     color: var(--dt-unread);
 }
-body.dt-on.dt-gen .mes.dt-unread .dt-row::before {
+body.dt-on.dt-gen #chat .mes.dt-unread .dt-row::before {
     display: none;
 }
 
@@ -616,10 +622,10 @@ body.dt-on.dt-gen .mes.dt-unread .dt-row::before {
 }
 
 /* while a messenger reply streams in, show "typing" instead of the growing text */
-body.dt-on.dt-gen #chat .mes.last_mes[is_user="false"] .mes_text {
+body.dt-gen #chat .mes.dt-sms.last_mes[is_user="false"] .mes_text {
     display: none;
 }
-body.dt-on.dt-gen #chat .mes.last_mes[is_user="false"] .mes_block::after {
+body.dt-gen #chat .mes.dt-sms.last_mes[is_user="false"] .mes_block::after {
     content: '• • •';
     display: inline-block;
     align-self: flex-start;
@@ -1010,56 +1016,95 @@ body.dt-on.dt-gen #chat .mes.last_mes[is_user="false"] .mes_block::after {
 }
 
 /* ---------- Situation: Texting — contact header, day lines, new-message banner ---------- */
-#dt_head {
-    display: none;
+/* box edges: header + start date on the first message, "End of texts" under the last one */
+#chat#chat .mes.dt-sms.dt-sms-first {
+    position: relative !important;
+    margin-top: 14px !important;
+    padding-top: var(--dt-top-h) !important;
+    border-top-left-radius: var(--dt-box-radius) !important;
+    border-top-right-radius: var(--dt-box-radius) !important;
 }
-body.dt-on.dt-texting #dt_head {
+#chat#chat .mes.dt-sms.dt-sms-last {
+    margin-bottom: 14px !important;
+    padding-bottom: 10px !important;
+    border-bottom-left-radius: var(--dt-box-radius) !important;
+    border-bottom-right-radius: var(--dt-box-radius) !important;
+}
+#chat#chat .mes.dt-sms.dt-sms-closed {
+    position: relative !important;
+    padding-bottom: 30px !important;
+}
+#chat .mes.dt-sms > .dt-sms-top {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
     display: flex;
-    flex: none;
+    flex-direction: column;
+    font-family: var(--dt-font);
+    pointer-events: none;
+}
+#chat .mes.dt-sms .dt-sms-head {
+    display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     min-width: 0;
-    padding: 7px 14px;
+    padding: 8px 14px;
+    border-top-left-radius: var(--dt-box-radius);
+    border-top-right-radius: var(--dt-box-radius);
     background: var(--dt-bar-bg);
     border-bottom: 1px solid var(--dt-bar-line);
     color: var(--dt-fg);
-    font-family: var(--dt-font);
-    cursor: pointer;
-    -webkit-user-select: none;
-    user-select: none;
 }
-#dt_head .dt-head-av {
+#chat .mes.dt-sms .dt-sms-av {
     flex: none;
-    width: 34px;
-    height: 34px;
+    width: 26px;
+    height: 26px;
     border-radius: 50%;
     object-fit: cover;
 }
-#dt_head .dt-head-text {
+#chat .mes.dt-sms .dt-sms-who {
     min-width: 0;
     display: flex;
     flex-direction: column;
     line-height: 1.25;
 }
-#dt_head .dt-head-name {
+#chat .mes.dt-sms .dt-sms-name {
+    font-size: 0.85em;
     font-weight: 600;
-    font-size: 0.95em;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
-#dt_head .dt-head-sub {
+#chat .mes.dt-sms .dt-sms-sub,
+#chat .mes.dt-sms .dt-sms-start,
+#chat .mes.dt-sms > .dt-sms-end {
     font-size: var(--dt-time-size);
     color: var(--dt-dim);
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+#chat .mes.dt-sms .dt-sms-start {
+    padding: 8px 12px 0;
+    text-align: center;
+}
+#chat .mes.dt-sms > .dt-sms-end {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    bottom: 8px;
+    font-family: var(--dt-font);
+    text-align: center;
+    pointer-events: none;
 }
 
 /* day line: sits at the top of the first message of a day, across the whole row */
-body.dt-on #chat#chat .mes.dt-newday {
+#chat#chat .mes.dt-sms.dt-newday {
     position: relative !important;
     padding-top: 40px !important;
 }
-body.dt-on #chat .mes > .dt-day {
+#chat .mes.dt-sms > .dt-day {
     position: absolute;
     top: 8px;
     left: 12px;
@@ -1072,14 +1117,14 @@ body.dt-on #chat .mes > .dt-day {
     color: var(--dt-dim);
     pointer-events: none;
 }
-body.dt-on #chat .mes > .dt-day::before,
-body.dt-on #chat .mes > .dt-day::after {
+#chat .mes.dt-sms > .dt-day::before,
+#chat .mes.dt-sms > .dt-day::after {
     content: '';
     flex: 1;
     height: 1px;
     background: var(--dt-bar-line);
 }
-body.dt-on #chat .mes > .dt-day span {
+#chat .mes.dt-sms > .dt-day span {
     flex: none;
     padding: 2px 10px;
     border-radius: 999px;
@@ -1182,10 +1227,13 @@ body > .dt-out {
 
 /* ---------- no reply ([read] / [unread]) ---------- */
 /* Messenger mode: the message is not shown at all; the read mark and the bar tell the story. */
-body.dt-on #chat .mes.dt-noreply { display: none !important; }
+body.dt-on #chat#chat .mes.dt-noreply { display: none !important; }
 body.dt-on #chat .mes.dt-noreply .dt-nr-line { display: none; }
+/* once texting is off, the message box keeps a small grey line in its place */
+body:not(.dt-on) #chat#chat .mes.dt-sms.dt-noreply :is(.mesAvatarWrapper, .ch_name) { display: none !important; }
+#chat .mes.dt-sms .dt-nr-line { color: var(--dt-dim); font-family: var(--dt-font); text-align: center; }
 /* Normal view: a small grey line stands in for the [read] / [unread] text. */
-body:not(.dt-on) #chat .mes.dt-noreply .mes_text { display: none; }
+body:not(.dt-on) #chat .mes.dt-sms.dt-noreply .mes_text { display: none; }
 #chat .mes .dt-nr-line {
     font-size: 0.85em;
     font-style: italic;

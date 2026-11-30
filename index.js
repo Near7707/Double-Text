@@ -3,7 +3,7 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.15';
+const VERSION = '0.1.16';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
 const SETTINGS_VERSION = 4;
@@ -42,7 +42,6 @@ const DEFAULTS = {
     style: 'talk',
     switchKind: 'none',
     askNoInfo: false,
-    situation: 'keep',
     clock: 'real',
     showMyAvatar: true,
     avatarSpot: 'above',
@@ -186,10 +185,10 @@ function applyPrompt() {
     const c = ctx();
     const s = settings();
     let text = state.on ? (s.style === 'action' ? s.prompts.action : s.prompts.talk) : '';
-    if (text && s.situation === 'texting') text = `${TEXTING_LINE}\n${text}`;
+    if (text) text = `${TEXTING_LINE}\n${text}`;
     if (text && s.askNoInfo) text += `\n${NO_INFO_LINE}`;
     if (text && state.shortHint) text += `\n${SHORT_HINT}`;
-    if (text && state.allowSkip && s.situation === 'texting') text += `\n${NO_REPLY_LINE}`;
+    if (text && state.allowSkip) text += `\n${NO_REPLY_LINE}`;
     try { c.setExtensionPrompt(PROMPT_KEY, text, 1, 0, false, 0); } catch (e) { console.error('[Double Text] prompt', e); }
 }
 
@@ -307,9 +306,8 @@ async function turnOn({ fromRoom = false } = {}) {
         document.body.classList.add('dt-on');
         applyLook();
         applyPrompt();
-        scanChat(true);
         refreshTexting();
-        refreshUnread();
+        scanChat(true);
         if (!fromRoom) await setRoomFlag(true, key);
     } finally {
         state.busyToggle = false;
@@ -327,10 +325,10 @@ async function turnOff({ keepQueue = false, keepFlag = false } = {}) {
         state.pendingFire = false;
         finishReveal();
         applyPrompt();
-        document.body.classList.remove('dt-on', 'dt-gen', 'dt-myav', 'dt-plain', 'dt-nothink', 'dt-swipe-tidy', 'dt-swipe-fold', 'dt-light', 'dt-dark', ...LOOK_CLASSES);
-        unwrapAll();
+        document.body.classList.remove('dt-on', 'dt-gen');
         refreshTexting();
-        fixHangingAvatars();
+        // The texting part stays a message box; it only gets its "ended" line now.
+        scanChat(true);
         if (!keepQueue) returnQueueToInput();
         state.queue = [];
         await restorePreset();
@@ -356,20 +354,20 @@ function applyLook() {
     const s = settings();
     const b = document.body.classList;
     const dark = s.scheme === 'dark' || (s.scheme !== 'light' && themeIsDark());
-    b.toggle('dt-dark', state.on && dark);
-    b.toggle('dt-light', state.on && !dark);
-    b.toggle('dt-myav', state.on && !!s.showMyAvatar);
-    b.toggle('dt-plain', state.on && !!s.plainBg);
-    b.toggle('dt-nothink', state.on && !!s.hideThinking);
-    b.toggle('dt-swipe-tidy', state.on && s.swipeShow === 'tidy');
-    b.toggle('dt-swipe-fold', state.on && s.swipeShow === 'fold');
-    b.toggle('dt-tail', state.on && !!s.tail);
+    b.toggle('dt-dark', dark);
+    b.toggle('dt-light', !dark);
+    b.toggle('dt-myav', !!s.showMyAvatar);
+    b.toggle('dt-plain', !!s.plainBg);
+    b.toggle('dt-nothink', !!s.hideThinking);
+    b.toggle('dt-swipe-tidy', s.swipeShow === 'tidy');
+    b.toggle('dt-swipe-fold', s.swipeShow === 'fold');
+    b.toggle('dt-tail', !!s.tail);
     // Hooks for later styles: the current one is the basic skin and the bubble layout.
-    for (const c of LOOK_CLASSES) b.toggle(c, state.on);
+    for (const c of LOOK_CLASSES) b.toggle(c, true);
     // Avatar above the bubbles (name beside it), or beside the bubbles at the top of a run.
     const above = s.avatarSpot !== 'side';
-    b.toggle('dt-av-above', state.on && above);
-    b.toggle('dt-av-top', state.on && !above);
+    b.toggle('dt-av-above', above);
+    b.toggle('dt-av-top', !above);
 }
 const LOOK_CLASSES = ['dt-skin-basic', 'dt-lay-bubbles'];
 
@@ -492,7 +490,15 @@ function onGenerationStarted(type, _opts, dryRun) {
         clearTimer();
     }
 }
-function onMessageSent() { state.sentFlag = true; }
+function onMessageSent(id) {
+    state.sentFlag = true;
+    // My own texts belong to the texting part too (display only; saved with the chat's next save).
+    if (!state.on) return;
+    const msg = ctx().chat?.[Number(id)];
+    if (!msg || !msg.is_user || msg.is_system) return;
+    if (!msg.extra || typeof msg.extra !== 'object') msg.extra = {};
+    msg.extra[MODULE] = { v: 1 };
+}
 
 function onMessageReceived(id, type) {
     const msg = ctx().chat?.[id];
@@ -505,6 +511,7 @@ function onMessageReceived(id, type) {
         msg.extra[MODULE] = { v: 1 };
         if (state.on) {
             state.reveal = { id: Number(id), chat: chatKey(), shown: 1, count: 0 };
+            scanChat();
             const el = document.querySelector(`#chat .mes[mesid="${Number(id)}"]`);
             if (el) decorate(el, true);
             if (type !== 'swipe' && type !== 'regenerate' && !noReplyKind(msg)) noteReply(id);
@@ -514,11 +521,10 @@ function onMessageReceived(id, type) {
     }
 }
 function onCharacterRendered(id) {
-    if (!state.on) return;
+    scanChat();
     const el = document.querySelector(`#chat .mes[mesid="${Number(id)}"]`);
     if (el) decorate(el, true);
-    if (state.reveal && state.reveal.id === Number(id)) startReveal();
-    refreshUnread();
+    if (state.on && state.reveal && state.reveal.id === Number(id)) startReveal();
 }
 
 function watchGenerating() {
@@ -531,9 +537,8 @@ function watchGenerating() {
 async function onIdle() {
     if (isGenerating()) return;
     document.body.classList.remove('dt-gen');
+    scanChat();
     if (state.on) {
-        scanChat();
-        refreshUnread();
         if (state.queue.length && state.queueChat === chatKey()) await flushQueue();
         if (state.pendingFire) {
             const manual = state.pendingFire === 'manual';
@@ -757,9 +762,10 @@ function decorate(mesEl, force = false) {
         const msg = ctx().chat?.[id];
         const text = mesEl.querySelector('.mes_text');
         if (!msg || !text || msg.is_system || shouldSkip(mesEl)) return;
-        if (noReplyKind(msg)) { unwrap(text); return; }
+        if (noReplyKind(msg) || !mesEl.classList.contains('dt-sms')) { unwrap(text); return; }
         setAvatarName(mesEl, msg);
-        const split = !!(msg.is_user || msg.extra?.[MODULE]);
+        // In a texting part every message is split; an unmarked reply there is still being written.
+        const split = true;
         const actions = msg.is_user || (split && settings().style === 'action');
         const time = formatTime(msg, id);
         const sig = `${split ? 's' : 'w'}${actions ? 'a' : 'n'}${msg.is_user ? 'u' : 'c'}|${time}`;
@@ -839,30 +845,141 @@ function setAvatarName(mesEl, msg) {
     const name = String(msg.name || '');
     if (el.textContent !== name) el.textContent = name;
 }
-function unwrapAll() {
-    document.querySelectorAll('#chat .mes_text').forEach(unwrap);
-    document.querySelectorAll('#chat .dt-avname').forEach(el => el.remove());
-    document.querySelectorAll('#chat .mes.dt-unread, #chat .mes.dt-cont, #chat .mes.dt-tools-open')
-        .forEach(el => el.classList.remove('dt-unread', 'dt-cont', 'dt-tools-open'));
+// ---------- texting parts ----------
+// A texting part is a run of messages made while 📱 was on: marked replies (extra.double_text), my marked texts,
+// and, for chats from before 0.1.16 (only replies were marked), my messages right before a marked reply.
+// Everything here is on screen only.
+function segMembers() {
+    const chat = ctx().chat || [];
+    const inSeg = new Array(chat.length).fill(false);
+    let run = [];
+    // My messages before a marked reply: if any of them is marked, only those (newer chats); else all (older chats).
+    const closeRun = (replyMarked) => {
+        if (replyMarked && run.length && !run.some(i => chat[i].extra?.[MODULE])) run.forEach(i => { inSeg[i] = true; });
+        run = [];
+    };
+    for (let i = 0; i < chat.length; i++) {
+        const m = chat[i];
+        if (!m || m.is_system) { closeRun(false); continue; }
+        const marked = !!m.extra?.[MODULE];
+        inSeg[i] = marked;
+        if (m.is_user) run.push(i); else closeRun(marked);
+    }
+    closeRun(false);
+    // The reply being written right now joins the part it answers.
+    const last = chat.length - 1;
+    if (state.on && last >= 0 && document.body.classList.contains('dt-gen') && chat[last] && !chat[last].is_user && !chat[last].is_system) inSeg[last] = true;
+    return inSeg;
 }
-function scanChat(force = false) {
-    if (!state.on) return;
-    document.querySelectorAll('#chat .mes').forEach(el => decorate(el, force));
-    refreshDays();
-    renderHead();
+function clearPart(el) {
+    unwrap(el.querySelector('.mes_text'));
+    el.querySelectorAll(':scope .dt-avname, :scope > .dt-day, :scope > .dt-sms-top, :scope > .dt-sms-end').forEach(x => x.remove());
+    el.classList.remove('dt-sms', 'dt-sms-first', 'dt-sms-last', 'dt-sms-closed', 'dt-unread', 'dt-cont', 'dt-tools-open', 'dt-newday');
+}
+// light: class changes only (used while a reply streams in, when bubbles are not split).
+function scanChat(force = false, light = false) {
+    if (!state.ready) return;
+    const inSeg = segMembers();
+    const els = document.querySelectorAll('#chat .mes');
+    if (!inSeg.includes(true) && !document.querySelector('#chat .mes.dt-sms')) return;
+    els.forEach((el) => {
+        const sms = !!inSeg[Number(el.getAttribute('mesid'))] && el.getAttribute('is_system') !== 'true';
+        if (!sms) { if (el.classList.contains('dt-sms')) clearPart(el); return; }
+        if (!el.classList.contains('dt-sms')) el.classList.add('dt-sms');
+        if (!light) decorate(el, force);
+    });
+    refreshParts(inSeg);
     refreshRuns();
+    refreshUnread();
+}
+// Box edges: a header and start date on the first message, "ended" under the last one, day lines in between.
+function refreshParts(inSeg) {
+    const chat = ctx().chat || [];
+    // While texting, a no-reply message is hidden, so it does not count as an edge.
+    const shown = i => !!chat[i] && !chat[i].is_system && !(state.on && noReplyKind(chat[i]));
+    const near = (id, step) => { for (let i = id + step; i >= 0 && i < chat.length; i += step) if (shown(i)) return i; return -1; };
+    const story = settings().clock === 'story';
+    document.querySelectorAll('#chat .mes.dt-sms').forEach((el) => {
+        const id = Number(el.getAttribute('mesid'));
+        const prev = near(id, -1);
+        const next = near(id, 1);
+        const first = prev < 0 || !inSeg[prev];
+        const last = next < 0 || !inSeg[next];
+        const closed = last && (next >= 0 || !state.on);
+        el.classList.toggle('dt-sms-first', first);
+        el.classList.toggle('dt-sms-last', last);
+        el.classList.toggle('dt-sms-closed', closed);
+        // header + start date
+        let top = el.querySelector(':scope > .dt-sms-top');
+        if (first) {
+            if (!top) {
+                top = h('div', { class: 'dt-sms-top', 'aria-hidden': 'true' },
+                    h('div', { class: 'dt-sms-head' },
+                        h('img', { class: 'dt-sms-av', alt: '' }),
+                        h('div', { class: 'dt-sms-who' }, h('div', { class: 'dt-sms-name' }), h('div', { class: 'dt-sms-sub' }))),
+                    h('div', { class: 'dt-sms-start' }));
+                el.prepend(top);
+            }
+            const { name, src } = charInfo();
+            const img = top.querySelector('.dt-sms-av');
+            if (src && img.getAttribute('src') !== src) img.setAttribute('src', src);
+            img.style.display = src ? '' : 'none';
+            setText(top.querySelector('.dt-sms-name'), name);
+            setText(top.querySelector('.dt-sms-sub'), t('headSub'));
+            setText(top.querySelector('.dt-sms-start'), startLabel(id, story));
+        } else if (top) {
+            top.remove();
+        }
+        // day line when the day changes inside the part
+        let label = '';
+        if (!first && prev >= 0) {
+            if (story) {
+                const st = storyAt(id);
+                if (st?.day && storyAt(prev)?.dayKey !== st.dayKey) label = st.day;
+            } else {
+                const d = dayOf(chat[id]);
+                if (d && dayKey(dayOf(chat[prev])) !== dayKey(d)) label = dayLabel(d);
+            }
+        }
+        let line = el.querySelector(':scope > .dt-day');
+        if (label) {
+            if (!line) { line = h('div', { class: 'dt-day', 'aria-hidden': 'true' }, h('span')); el.prepend(line); }
+            setText(line.firstElementChild, label);
+        } else {
+            line?.remove();
+        }
+        el.classList.toggle('dt-newday', !!label);
+        // "ended"
+        let end = el.querySelector(':scope > .dt-sms-end');
+        if (closed) {
+            if (!end) { end = h('div', { class: 'dt-sms-end', 'aria-hidden': 'true' }); el.append(end); }
+            setText(end, t('smsEnd'));
+        } else {
+            end?.remove();
+        }
+    });
+}
+function setText(el, text) { if (el && el.textContent !== text) el.textContent = text; }
+function startLabel(id, story) {
+    const msg = ctx().chat?.[id];
+    if (story) {
+        const st = storyAt(id);
+        return [st?.day, st?.time].filter(Boolean).join(' · ');
+    }
+    const d = dayOf(msg);
+    return [d ? dayLabel(d) : '', formatTime(msg, id)].filter(Boolean).join(' · ');
 }
 // Messages that follow one from the same sender hide their avatar and name, like a messenger.
 function refreshRuns() {
     let prev = null;
     const chat = ctx().chat || [];
     document.querySelectorAll('#chat .mes').forEach((el) => {
+        if (!el.classList.contains('dt-sms')) { el.classList.remove('dt-cont'); prev = null; return; }
         // A hidden no-reply message does not break the run around it.
-        if (noReplyKind(chat[Number(el.getAttribute('mesid'))])) return;
-        const sys = el.getAttribute('is_system') === 'true';
-        const key = sys ? null : `${el.getAttribute('is_user')}|${el.getAttribute('ch_name') || ''}`;
-        // A new day starts a new run (avatar and name again under the day line).
-        el.classList.toggle('dt-cont', !!key && key === prev && !el.classList.contains('dt-newday'));
+        if (state.on && noReplyKind(chat[Number(el.getAttribute('mesid'))])) return;
+        const key = `${el.getAttribute('is_user')}|${el.getAttribute('ch_name') || ''}`;
+        // A new day or a new part starts a new run (avatar and name again).
+        el.classList.toggle('dt-cont', key === prev && !el.classList.contains('dt-newday') && !el.classList.contains('dt-sms-first'));
         prev = key;
     });
     queueHangFix();
@@ -885,10 +1002,10 @@ function fixHangingAvatars() {
             el.style.removeProperty('margin-bottom');
             el.removeAttribute('data-dt-hang');
         });
-        if (!state.on || !document.body.classList.contains('dt-av-top')) return;
-        for (const start of document.querySelectorAll('#chat .mes:not(.dt-cont)')) {
+        if (!document.body.classList.contains('dt-av-top')) return;
+        for (const start of document.querySelectorAll('#chat .mes.dt-sms:not(.dt-cont)')) {
             let end = start;
-            while (end.nextElementSibling?.matches('.mes.dt-cont')) end = end.nextElementSibling;
+            while (end.nextElementSibling?.matches('.mes.dt-sms.dt-cont')) end = end.nextElementSibling;
             if (end === start) continue;
             for (const el of [start, end]) {
                 if (hangObserver && !hangWatched.has(el)) { hangWatched.add(el); hangObserver.observe(el); }
@@ -907,8 +1024,8 @@ function fixHangingAvatars() {
 }
 function onChatClick(e) {
     if (state.reveal) finishReveal();
-    if (!state.on) return;
     const target = /** @type {HTMLElement} */ (e.target);
+    if (!target.closest?.('.mes.dt-sms')) return;
     const infoBtn = target.closest?.('.dt-info-toggle');
     if (infoBtn) {
         const box = infoBtn.closest('.dt-info');
@@ -928,16 +1045,16 @@ function onChatClick(e) {
     mes.classList.toggle('dt-tools-open', open);
 }
 function queueScan() {
-    if (state.scanQueued || !state.on || document.body.classList.contains('dt-gen')) return;
+    if (state.scanQueued || !state.ready) return;
     state.scanQueued = true;
     requestAnimationFrame(() => {
         state.scanQueued = false;
-        scanChat();
+        // While a texting reply streams in, only the box edges move; bubbles are split when it is done.
+        scanChat(false, document.body.classList.contains('dt-gen'));
     });
 }
 function refreshUnread() {
     document.querySelectorAll('#chat .mes.dt-unread').forEach(el => el.classList.remove('dt-unread'));
-    if (!state.on) return;
     const chat = ctx().chat || [];
     for (let i = chat.length - 1; i >= 0; i--) {
         const m = chat[i];
@@ -947,7 +1064,7 @@ function refreshUnread() {
             if (noReplyKind(m) === 'unread') continue;
             break;
         }
-        document.querySelector(`#chat .mes[mesid="${i}"]`)?.classList.add('dt-unread');
+        document.querySelector(`#chat .mes.dt-sms[mesid="${i}"]`)?.classList.add('dt-unread');
     }
 }
 
@@ -1009,10 +1126,9 @@ function keepBottom() {
     if (chatEl.scrollHeight - chatEl.scrollTop - chatEl.clientHeight < 220) chatEl.scrollTop = chatEl.scrollHeight;
 }
 
-// ---------- texting look (only with Situation: Texting) ----------
-// A header with the other side's avatar and name, a line between days, and a banner when a reply
-// arrives while the chat is not being watched. All of it is on screen only; nothing is saved.
-const isTexting = () => state.on && settings().situation === 'texting';
+// ---------- texting extras (while 📱 is on) ----------
+// A banner when a reply arrives while the chat is not being watched. On screen only; nothing is saved.
+const isTexting = () => state.on;
 
 function charInfo() {
     const c = ctx();
@@ -1024,52 +1140,6 @@ function charInfo() {
         try { src = c.getThumbnailUrl?.('avatar', ch.avatar) || `/thumbnail?type=avatar&file=${encodeURIComponent(ch.avatar)}`; } catch { /* ignore */ }
     }
     return { name: String(ch?.name || ''), src };
-}
-
-function renderHead() {
-    let head = document.getElementById('dt_head');
-    if (!isTexting()) {
-        if (head) { head.remove(); headObserver?.disconnect(); }
-        setTopInset(0);
-        return;
-    }
-    const chatEl = document.getElementById('chat');
-    if (!chatEl?.parentElement) return;
-    if (!head) {
-        head = h('div', { id: 'dt_head' },
-            h('img', { class: 'dt-head-av', alt: '' }),
-            h('div', { class: 'dt-head-text' }, h('div', { class: 'dt-head-name' }), h('div', { class: 'dt-head-sub' })));
-        head.addEventListener('click', () => { chatEl.scrollTop = chatEl.scrollHeight; });
-    }
-    if (head.nextElementSibling !== chatEl) chatEl.parentElement.insertBefore(head, chatEl);
-    const { name, src } = charInfo();
-    const img = head.querySelector('.dt-head-av');
-    if (src && img.getAttribute('src') !== src) img.setAttribute('src', src);
-    img.style.display = src ? '' : 'none';
-    const nm = head.querySelector('.dt-head-name');
-    if (nm.textContent !== name) nm.textContent = name;
-    const sub = head.querySelector('.dt-head-sub');
-    if (sub.textContent !== t('headSub')) sub.textContent = t('headSub');
-    headObserver?.observe(head);
-    updateTopInset();
-}
-
-// The header's lower edge is shared with other extensions, so floating panels can stay below it:
-// CSS variable --dt-head-bottom on <html>, body class dt-head-on, and a "doubletext:inset" event.
-const headObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => updateTopInset()) : null;
-let lastInset = -1;
-function updateTopInset() {
-    const head = document.getElementById('dt_head');
-    const r = head?.getBoundingClientRect();
-    setTopInset(r && r.height ? Math.round(r.bottom) : 0);
-}
-function setTopInset(px) {
-    if (px === lastInset) return;
-    lastInset = px;
-    const root = document.documentElement;
-    if (px > 0) root.style.setProperty('--dt-head-bottom', `${px}px`); else root.style.removeProperty('--dt-head-bottom');
-    document.body.classList.toggle('dt-head-on', px > 0);
-    try { document.dispatchEvent(new CustomEvent('doubletext:inset', { detail: { top: px } })); } catch { /* ignore */ }
 }
 
 // Day lines: a message starts a new day when its date differs from the previous message's (chat data,
@@ -1087,49 +1157,6 @@ function dayLabel(d) {
     if (d.getFullYear() !== new Date().getFullYear()) opts.year = 'numeric';
     try { return d.toLocaleDateString(lang() === 'ko' ? 'ko-KR' : 'en-US', opts); } catch { return d.toDateString(); }
 }
-function refreshDays() {
-    const on = isTexting();
-    const story = settings().clock === 'story';
-    const chat = ctx().chat || [];
-    document.querySelectorAll('#chat .mes').forEach((el) => {
-        let label = '';
-        if (on && story && el.getAttribute('is_system') !== 'true') {
-            const id = Number(el.getAttribute('mesid'));
-            const st = storyAt(id);
-            if (st?.day) {
-                let prevIdx = -1;
-                for (let i = id - 1; i >= 0; i--) {
-                    if (chat[i] && !chat[i].is_system) { prevIdx = i; break; }
-                }
-                if (prevIdx < 0 || storyAt(prevIdx)?.dayKey !== st.dayKey) label = st.day;
-            }
-        } else if (on && el.getAttribute('is_system') !== 'true') {
-            const id = Number(el.getAttribute('mesid'));
-            const d = dayOf(chat[id]);
-            if (d) {
-                let prev = null;
-                for (let i = id - 1; i >= 0; i--) {
-                    if (chat[i] && !chat[i].is_system) { prev = chat[i]; break; }
-                }
-                if (!prev || dayKey(dayOf(prev)) !== dayKey(d)) label = dayLabel(d);
-            }
-        }
-        let line = el.querySelector(':scope > .dt-day');
-        if (!label) {
-            if (line) line.remove();
-            el.classList.remove('dt-newday');
-            return;
-        }
-        if (!line) {
-            line = h('div', { class: 'dt-day', 'aria-hidden': 'true' }, h('span'));
-            el.prepend(line);
-        }
-        const span = line.firstElementChild;
-        if (span.textContent !== label) span.textContent = label;
-        el.classList.add('dt-newday');
-    });
-}
-
 // ---------- story clock (Date & time: From info blocks) ----------
 // Reads the story's date and time from the info block in the saved reply text. Display only: nothing is saved,
 // so swipes and edits are picked up on the next redraw. Messages without one follow the one before them.
@@ -1358,8 +1385,6 @@ function bindBannerGestures(el, item) {
 }
 function refreshTexting() {
     document.body.classList.toggle('dt-texting', isTexting());
-    renderHead();
-    refreshDays();
     if (!isTexting()) { hideBanner(true); state.away = null; }
 }
 
@@ -1450,7 +1475,7 @@ function renderQueueButton() {
 }
 
 // ---------- toggle button ----------
-// The 💬 button sits next to the menu button, or only in the extensions (wand) menu when the user
+// The 📱 button sits next to the menu button, or only in the extensions (wand) menu when the user
 // wants more room for the input box. The wand menu item is always there, so the mode can be turned on either way.
 function ensureToggle() {
     let btn = document.getElementById('dt_toggle');
@@ -1460,7 +1485,7 @@ function ensureToggle() {
         if (!btn) {
             const left = document.getElementById('leftSendForm');
             if (left) {
-                btn = h('div', { id: 'dt_toggle', class: 'fa-solid fa-comment-dots interactable', role: 'button', tabindex: '0' });
+                btn = h('div', { id: 'dt_toggle', class: 'fa-solid fa-mobile-screen-button interactable', role: 'button', tabindex: '0' });
                 btn.addEventListener('click', () => toggleMode());
                 const opts = document.getElementById('options_button');
                 if (opts && opts.parentElement === left) opts.after(btn); else left.append(btn);
@@ -1482,7 +1507,7 @@ function ensureMenuItem() {
     let item = document.getElementById('dt_menu_item');
     if (!item) {
         item = h('div', { id: 'dt_menu_item', class: 'list-group-item flex-container flexGap5 interactable', role: 'button', tabindex: '0' },
-            h('div', { class: 'fa-fw fa-solid fa-comment-dots extensionsMenuExtensionButton' }),
+            h('div', { class: 'fa-fw fa-solid fa-mobile-screen-button extensionsMenuExtensionButton' }),
             h('span', { class: 'dt-menu-label' }));
         item.addEventListener('click', () => toggleMode());
         menu.append(item);
@@ -1534,9 +1559,9 @@ function setSetting(key, val) {
     s[key] = val;
     save();
     if (key === 'style') { applyPrompt(); scanChat(true); }
-    if (key === 'askNoInfo' || key === 'situation') applyPrompt();
+    if (key === 'askNoInfo') applyPrompt();
     if (['scheme', 'showMyAvatar', 'plainBg', 'hideThinking', 'swipeShow', 'avatarSpot', 'tail'].includes(key)) { applyLook(); scanChat(true); }
-    if (key === 'clock') { scanChat(true); refreshDays(); }
+    if (key === 'clock') scanChat(true);
     if (key === 'replyMode' && val === 'manual') clearTimer();
     if (key === 'toggleSpot') ensureToggle();
     renderAll();
@@ -1582,7 +1607,6 @@ function buildModalBody() {
 
     return [
         modeRow,
-        section(t('situationName'), t('situationDesc'), seg('situation', [['keep', t('situationKeep')], ['texting', t('situationTexting')]])),
         section(t('clockName'), t('clockDesc'), seg('clock', [['real', t('clockReal')], ['story', t('clockStory')]])),
         section(t('styleName'), t('styleDesc'), seg('style', [['talk', t('styleTalk')], ['action', t('styleAction')]])),
         section(t('timingName'), t('waitDesc'), seg('replyMode', [['auto', t('timingAuto')], ['manual', t('timingManual')]]), waitRow),
@@ -1677,7 +1701,6 @@ function buildPanel() {
     root.replaceChildren(h('div', { class: 'dt-pbody' },
         h('label', { class: 'checkbox_label' }, mode, h('span', { text: t('modeName') })),
         h('small', { class: 'dt-pdesc', text: t('modeDesc') }),
-        row(t('situationName'), select('situation', [['keep', t('situationKeep')], ['texting', t('situationTexting')]])),
         row(t('clockName'), select('clock', [['real', t('clockReal')], ['story', t('clockStory')]])),
         h('small', { class: 'dt-pdesc', text: t('clockDesc') }),
         row(t('styleName'), select('style', [['talk', t('styleTalk')], ['action', t('styleAction')]])),
@@ -1741,8 +1764,9 @@ async function onChatChanged() {
     state.queue = [];
     state.queueChat = null;
     restorePendingForChat();
-    // Entering a room that had messenger mode on turns it back on.
+    // Entering a room that had texting on turns it back on.
     if (roomFlag()) await turnOn({ fromRoom: true });
+    scanChat(true);
     renderAll();
 }
 
@@ -1800,11 +1824,12 @@ async function init() {
     watchGenerating();
     window.visualViewport?.addEventListener('resize', sizeModal);
     window.addEventListener('resize', sizeModal);
-    window.addEventListener('resize', updateTopInset);
     document.addEventListener('visibilitychange', onVisibility);
+    applyLook();
     applyPrompt();
     if (settings().restore) await restorePreset();
     if (roomFlag()) await turnOn({ fromRoom: true });
+    scanChat(true);
     renderAll();
 }
 
