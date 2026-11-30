@@ -158,7 +158,7 @@ body:not(.dt-myav) #chat .mes.dt-sms[is_user="true"] .name_text {
     background: transparent !important;
 }
 #chat .mes.dt-sms .mes_text,
-#chat .mes.dt-sms .mes_text :not(code):not(pre):not(kbd):not(samp),
+#chat .mes.dt-sms .mes_text :not(code):not(pre):not(kbd):not(samp):not(.dt-panel, .dt-panel *),
 #chat .mes.dt-sms .name_text,
 body.dt-on #dt_bar {
     font-family: var(--dt-font) !important;
@@ -454,6 +454,22 @@ body.dt-av-above #chat#chat .mes.dt-sms[is_user] .mes_block .ch_name .name_text 
 #chat .mes[is_user="true"] .dt-wrap {
     align-items: flex-end;
 }
+/* HTML panels and other extensions' windows: no bubble, never wider than the box */
+.dt-row-panel {
+    align-items: flex-start;
+}
+#chat .mes.dt-sms .dt-panel {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+#chat .mes.dt-sms .dt-panel img,
+#chat .mes.dt-sms .dt-panel video,
+#chat .mes.dt-sms .dt-panel > * {
+    max-width: 100%;
+}
 /* leftovers with nothing to see (an empty <p>, a lone --- line) stay in the message but are not shown */
 #chat .dt-wrap > :not(.dt-row, .dt-typing-row) {
     display: none !important;
@@ -639,7 +655,7 @@ body.dt-nothink #chat .mes.dt-sms:not(.dt-tools-open):not(:has(textarea)) .mes_r
 }
 
 /* read receipt "1" on each of the user's bubbles until the AI starts replying */
-#chat .mes.dt-sms.dt-unread .dt-row:not(.dt-row-action)::before {
+#chat .mes.dt-sms.dt-unread .dt-row:not(.dt-row-action, .dt-row-panel)::before {
     content: '1';
     order: 1;
     flex: none;

@@ -3,7 +3,7 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.18';
+const VERSION = '0.1.19';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
 const SETTINGS_VERSION = 4;
@@ -50,6 +50,7 @@ const DEFAULTS = {
     plainBg: true,
     hideThinking: true,
     swipeShow: 'tidy',
+    panels: 'show',
     toggleSpot: 'right',
     queueHintSeen: false,
     preset: '',
@@ -644,13 +645,45 @@ function isBlankNode(n) {
     if (n.nodeType === 3) return !n.textContent.trim();
     return n.nodeType === 1 && n.tagName === 'BR';
 }
-// Parts with nothing to see (an empty <p> left by a stripped tag like <infoblock>, a lone --- line) get no bubble.
+// Parts with nothing to see (an empty <p> left by a stripped tag like <infoblock>, a lone --- line, a <style> block)
+// get no bubble.
 const MEDIA_SEL = 'img, video, audio, svg, canvas, iframe, picture, object, embed, input, button, select, textarea';
+const UNSEEN_TAGS = new Set(['STYLE', 'SCRIPT', 'TEMPLATE', 'LINK', 'META', 'NOSCRIPT']);
 function hasVisible(n) {
     if (n.nodeType === 3) return !!n.textContent.trim();
-    if (n.nodeType !== 1 || n.tagName === 'BR' || n.tagName === 'HR') return false;
-    if (n.matches(MEDIA_SEL) || n.matches(WIDGET_SEL) || n.querySelector(`${MEDIA_SEL}, ${WIDGET_SEL}`)) return true;
-    return !!n.textContent.trim();
+    if (n.nodeType !== 1 || UNSEEN_TAGS.has(n.tagName) || n.tagName === 'BR' || n.tagName === 'HR') return false;
+    if (n.matches(MEDIA_SEL) || n.matches(WIDGET_SEL)) return true;
+    for (const k of n.childNodes) if (hasVisible(k)) return true;
+    return false;
+}
+// HTML panels the AI draws on purpose (a phone screen, a poster, a map; buttons, pictures, styled boxes), and windows
+// other extensions draw, are shown as they are, outside any bubble. Plain text boxes (small text, tables, folds) are
+// not panels: they fold into the info line.
+const PANEL_SEL = `${MEDIA_SEL}, label, [style], [class^="custom-"], [class*=" custom-"]`;
+function isWidgetNode(n) {
+    return n.nodeType === 1 && (n.matches(WIDGET_SEL) || !!n.querySelector(WIDGET_SEL));
+}
+function isPanelNode(n) {
+    if (n.nodeType !== 1 || UNSEEN_TAGS.has(n.tagName)) return false;
+    if (isWidgetNode(n)) return true;
+    if (n.matches(MEDIA_SEL) || n.querySelector(MEDIA_SEL)) return true;
+    // A styled box counts; styled words (a coloured <span> in a line) and code blocks do not.
+    if (INLINE_TAGS.has(n.tagName) || n.tagName === 'PRE') return false;
+    return n.matches(PANEL_SEL) || !!n.querySelector(PANEL_SEL);
+}
+// A part is a panel when everything visible in it is a panel (a <p> holding only a panel counts too).
+function isPanelGroup(nodes, widgetsOnly) {
+    const test = widgetsOnly ? isWidgetNode : isPanelNode;
+    const seen = nodes.filter(n => hasVisible(n));
+    if (!seen.length) return false;
+    return seen.every((n) => {
+        if (n.nodeType !== 1) return false;
+        if (n.tagName === 'P') {
+            const kids = [...n.childNodes].filter(k => hasVisible(k));
+            return kids.length > 0 && kids.every(k => k.nodeType === 1 && test(k));
+        }
+        return test(n);
+    });
 }
 // Info blocks: SillyTavern strips unknown tags like <Status_Box> but keeps what is inside,
 // so we look for parts made only of "box" elements (small text, panels, tables, folded details).
@@ -807,6 +840,14 @@ function decorate(mesEl, force = false) {
                 for (const n of g) { if (infoBody) infoBody.append(n); else items.push(n); }
                 continue;
             }
+            if (split && isPanelGroup(g, settings().panels === 'fold')) {
+                infoBody = null;
+                const panel = h('div', { class: 'dt-panel' });
+                for (const n of g) panel.append(n);
+                const row = h('div', { class: 'dt-row dt-row-panel' }, panel);
+                rows.push(row); items.push(row);
+                continue;
+            }
             const info = split && g.some(n => !isBlankNode(n)) && g.every(n => isBlankNode(n) || isInfoNode(n));
             if (info) {
                 // Neighbouring info blocks share one folded line.
@@ -826,7 +867,7 @@ function decorate(mesEl, force = false) {
             const row = h('div', { class: `dt-row${action ? ' dt-row-action' : ''}` }, bubble);
             rows.push(row); items.push(row);
         }
-        const lastBubbleRow = [...rows].reverse().find(r => !r.classList.contains('dt-row-action') && !r.classList.contains('dt-row-info'));
+        const lastBubbleRow = [...rows].reverse().find(r => !r.classList.contains('dt-row-action') && !r.classList.contains('dt-row-info') && !r.classList.contains('dt-row-panel'));
         if (time && lastBubbleRow) lastBubbleRow.append(h('span', { class: 'dt-time', text: time }));
         wrap.append(...items);
         text.append(wrap);
@@ -842,7 +883,7 @@ function unwrap(text) {
     if (!wrap) return;
     for (const child of [...wrap.childNodes]) {
         if (child.nodeType === 1 && child.classList.contains('dt-row')) {
-            const b = child.querySelector(':scope > .dt-bubble, :scope > .dt-action, :scope > .dt-info > .dt-info-body');
+            const b = child.querySelector(':scope > .dt-bubble, :scope > .dt-action, :scope > .dt-panel, :scope > .dt-info > .dt-info-body');
             if (b) while (b.firstChild) text.insertBefore(b.firstChild, wrap);
         } else if (!(child.nodeType === 1 && child.classList.contains('dt-typing-row'))) {
             text.insertBefore(child, wrap);
@@ -1111,7 +1152,7 @@ function onChatClick(e) {
     }
     // Tap a bubble to show or hide that message's buttons and extension icons.
     const row = target.closest?.('.dt-row');
-    if (!row || target.closest('a, button, input, textarea, select, summary, .dt-info')) return;
+    if (!row || target.closest('a, button, input, textarea, select, summary, label, .dt-info, .dt-panel')) return;
     if (String(window.getSelection?.() || '').length) return;
     const mes = row.closest('.mes');
     if (!mes) return;
@@ -1181,7 +1222,7 @@ function stepReveal() {
     if (r.shown >= rows.length) { finishReveal(); return; }
     const p = PACE_MS[settings().pace] || PACE_MS.normal;
     const next = rows[r.shown];
-    const len = next?.classList.contains('dt-row-info') ? 0 : (next?.textContent || '').length;
+    const len = next?.classList.contains('dt-row-info') || next?.classList.contains('dt-row-panel') ? 0 : (next?.textContent || '').length;
     const delay = Math.min(p.max, p.base + len * p.per);
     state.revealTimer = setTimeout(() => { r.shown += 1; stepReveal(); }, delay);
 }
@@ -1641,7 +1682,7 @@ function setSetting(key, val) {
     if (key === 'style') { applyPrompt(); scanChat(true); }
     if (key === 'askNoInfo') applyPrompt();
     if (['scheme', 'showMyAvatar', 'plainBg', 'hideThinking', 'swipeShow', 'avatarSpot', 'tail'].includes(key)) { applyLook(); scanChat(true); }
-    if (key === 'clock') scanChat(true);
+    if (key === 'clock' || key === 'panels') scanChat(true);
     if (key === 'replyMode' && val === 'manual') clearTimer();
     if (key === 'toggleSpot') ensureToggle();
     renderAll();
@@ -1795,6 +1836,8 @@ function buildPanel() {
         h('small', { class: 'dt-pdesc', text: t('hideThinkingDesc') }),
         row(t('swipeName'), select('swipeShow', [['tidy', t('swipeTidy')], ['fold', t('swipeFold')], ['keep', t('swipeKeep')]])),
         h('small', { class: 'dt-pdesc', text: t('swipeDesc') }),
+        row(t('panelName'), select('panels', [['show', t('panelShow')], ['fold', t('panelFold')]])),
+        h('small', { class: 'dt-pdesc', text: t('panelDesc') }),
         row(t('spotName'), select('toggleSpot', [['right', t('spotRight')], ['input', t('spotInput')], ['menu', t('spotMenu')]])),
         h('small', { class: 'dt-pdesc', text: t('spotDesc') }),
         row(t('timingName'), select('replyMode', [['auto', t('timingAuto')], ['manual', t('timingManual')]])),
