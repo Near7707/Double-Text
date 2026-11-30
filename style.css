@@ -36,6 +36,10 @@ body {
     --dt-box-gap: 8px;
     --dt-box-radius: 22px;
     --dt-top-h: 74px;
+    /* swipe arrows on the last reply's bottom line */
+    --dt-swipe-bottom: 8px;
+    --dt-swipe-left-x: 62px;
+    --dt-swipe-room: 92px;
 }
 /* phones: less empty space at the sides, wider bubbles */
 @media (max-width: 1000px) {
@@ -60,10 +64,36 @@ body.dt-light {
 }
 
 /* ---------- toggle + queue buttons in the send form ---------- */
+/* the 📱 button is an emoji: off = faded, on = a ring in the accent color */
+#dt_toggle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: calc(var(--mainFontSize, 15px) * 1.15);
+    line-height: 1;
+    font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+    text-shadow: none;
+    filter: none;
+}
+#dt_toggle:not(.dt-active) {
+    opacity: 0.55;
+}
+#rightSendForm > #dt_toggle {
+    order: -1; /* right after the input box, before the other buttons and send */
+}
 #dt_toggle.dt-active {
     opacity: 1;
-    color: #8fb4e8;
 }
+#dt_toggle.dt-active::before {
+    content: '';
+    position: absolute;
+    inset: 15%;
+    border-radius: 8px;
+    background: rgba(63, 103, 158, 0.22);
+    box-shadow: inset 0 0 0 1.5px #5b84c4;
+    pointer-events: none;
+}
+#dt_toggle { position: relative; }
 #dt_toggle.dt-disabled,
 #dt_menu_item.dt-disabled {
     opacity: 0.35;
@@ -247,8 +277,33 @@ body.dt-av-top #chat#chat .mes.dt-sms:not(.dt-cont):has(+ .mes.dt-cont) .mesAvat
     border: none !important;
     box-shadow: none !important;
 }
-#chat#chat .mes.dt-sms.last_mes[is_user="false"] .mes_block {
-    padding-bottom: 26px !important;
+/* the last reply's swipe arrows sit on the line of its last bubble (right end) instead of taking a line of their own:
+   ‹ 1/2 ›, with the counter between the arrows */
+#chat#chat .mes.dt-sms.last_mes[is_user="false"] .swipeRightBlock {
+    bottom: var(--dt-swipe-bottom) !important;
+    flex-direction: row !important;
+    align-items: center !important;
+}
+#chat#chat .mes.dt-sms.last_mes[is_user="false"] .swipeRightBlock > .swipes-counter {
+    order: 0 !important;
+    min-width: 0 !important;
+    padding: 0 3px !important;
+}
+#chat#chat .mes.dt-sms.last_mes[is_user="false"] .swipeRightBlock > .swipe_right {
+    order: 1 !important;
+}
+#chat#chat .mes.dt-sms.last_mes[is_user="false"] .swipe_left {
+    left: auto !important;
+    right: var(--dt-swipe-left-x) !important;
+    bottom: var(--dt-swipe-bottom) !important;
+}
+#chat#chat .mes.dt-sms.dt-sms-closed.last_mes[is_user="false"] {
+    --dt-swipe-bottom: 28px; /* above the "End of texts" line */
+}
+/* keep the last line's bubble clear of the arrows */
+#chat#chat .mes.dt-sms.last_mes[is_user="false"] .dt-wrap > .dt-row:nth-last-child(1 of .dt-row) {
+    padding-right: var(--dt-swipe-room);
+    box-sizing: border-box;
 }
 /* swipe arrows: "tidy" hides the 1/1 counter when there is only one reply, "fold" shows them on tap */
 body.dt-swipe-tidy #chat .mes.dt-sms:not(.swipes_visible) .swipes-counter {
@@ -258,9 +313,6 @@ body.dt-swipe-fold #chat .mes.dt-sms:not(.dt-tools-open) :is(.swipe_left, .swipe
     opacity: 0 !important;
     visibility: hidden !important;
     pointer-events: none !important;
-}
-body.dt-swipe-fold #chat#chat .mes.dt-sms.last_mes[is_user="false"]:not(.dt-tools-open) .mes_block {
-    padding-bottom: 0 !important;
 }
 #chat#chat .mes.dt-sms .ch_name {
     min-height: 0 !important;
@@ -401,6 +453,10 @@ body.dt-av-above #chat#chat .mes.dt-sms[is_user] .mes_block .ch_name .name_text 
 }
 #chat .mes[is_user="true"] .dt-wrap {
     align-items: flex-end;
+}
+/* leftovers with nothing to see (an empty <p>, a lone --- line) stay in the message but are not shown */
+#chat .dt-wrap > :not(.dt-row, .dt-typing-row) {
+    display: none !important;
 }
 
 .dt-row {
@@ -1239,4 +1295,64 @@ body:not(.dt-on) #chat .mes.dt-sms.dt-noreply .mes_text { display: none; }
     font-style: italic;
     opacity: 0.65;
     padding: 2px 0;
+}
+
+/* ---------- the box header stays at the top of the chat while its box scrolls by ---------- */
+#dt_stick {
+    position: fixed;
+    z-index: 31; /* just above #chat (30) inside #sheld */
+    box-sizing: border-box;
+    pointer-events: none;
+    font-family: var(--dt-font);
+    border-bottom-left-radius: 10px;
+    border-bottom-right-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+}
+#dt_stick .dt-sms-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 6px 14px;
+    background: var(--dt-bar-bg);
+    border-bottom: 1px solid var(--dt-bar-line);
+    color: var(--dt-fg);
+}
+#dt_stick .dt-sms-av {
+    flex: none;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    object-fit: cover;
+}
+#dt_stick .dt-sms-who {
+    min-width: 0;
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    line-height: 1.25;
+}
+#dt_stick .dt-sms-name {
+    font-size: 0.85em;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+#dt_stick .dt-sms-sub {
+    font-size: var(--dt-time-size);
+    color: var(--dt-dim);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+#dt_stick .dt-stick-pill {
+    flex: none;
+    font-size: var(--dt-time-size);
+    padding: 1px 7px;
+    border-radius: 99px;
+    background: var(--dt-pill-bg);
+    color: var(--dt-fg);
+    white-space: nowrap;
 }

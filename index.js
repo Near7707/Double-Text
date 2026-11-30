@@ -3,7 +3,7 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.16';
+const VERSION = '0.1.17';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
 const SETTINGS_VERSION = 4;
@@ -644,6 +644,14 @@ function isBlankNode(n) {
     if (n.nodeType === 3) return !n.textContent.trim();
     return n.nodeType === 1 && n.tagName === 'BR';
 }
+// Parts with nothing to see (an empty <p> left by a stripped tag like <infoblock>, a lone --- line) get no bubble.
+const MEDIA_SEL = 'img, video, audio, svg, canvas, iframe, picture, object, embed, input, button, select, textarea';
+function hasVisible(n) {
+    if (n.nodeType === 3) return !!n.textContent.trim();
+    if (n.nodeType !== 1 || n.tagName === 'BR' || n.tagName === 'HR') return false;
+    if (n.matches(MEDIA_SEL) || n.matches(WIDGET_SEL) || n.querySelector(`${MEDIA_SEL}, ${WIDGET_SEL}`)) return true;
+    return !!n.textContent.trim();
+}
 // Info blocks: SillyTavern strips unknown tags like <Status_Box> but keeps what is inside,
 // so we look for parts made only of "box" elements (small text, panels, tables, folded details).
 const INFO_TAGS = new Set(['SMALL', 'DETAILS', 'DIV', 'TABLE', 'SECTION', 'ASIDE', 'FIELDSET']);
@@ -786,20 +794,27 @@ function decorate(mesEl, force = false) {
             }
             flush();
         }
-        const useful = groups.filter(g => g.some(n => !isBlankNode(n)));
+        const useful = groups.filter(g => g.some(n => hasVisible(n)));
         if (!useful.length) return;
 
         const wrap = h('div', { class: 'dt-wrap', 'data-sig': sig });
         const rows = [];
+        const items = []; // rows and hidden leftovers, in their original order (unwrap puts them back the same way)
         let infoBody = null;
-        for (const g of useful) {
+        for (const g of groups) {
+            if (!useful.includes(g)) {
+                // Nothing to see: inside an open info line it stays there, otherwise it is kept hidden in place.
+                for (const n of g) { if (infoBody) infoBody.append(n); else items.push(n); }
+                continue;
+            }
             const info = split && g.some(n => !isBlankNode(n)) && g.every(n => isBlankNode(n) || isInfoNode(n));
             if (info) {
                 // Neighbouring info blocks share one folded line.
                 if (!infoBody) {
                     infoBody = h('div', { class: 'dt-info-body' });
                     const toggle = h('button', { class: 'dt-info-toggle', type: 'button', 'aria-expanded': 'false' }, t('infoLabel'));
-                    rows.push(h('div', { class: 'dt-row dt-row-info' }, h('div', { class: 'dt-info' }, toggle, infoBody)));
+                    const row = h('div', { class: 'dt-row dt-row-info' }, h('div', { class: 'dt-info' }, toggle, infoBody));
+                    rows.push(row); items.push(row);
                 }
                 for (const n of g) infoBody.append(n);
                 continue;
@@ -808,13 +823,12 @@ function decorate(mesEl, force = false) {
             const action = actions && isActionGroup(g);
             const bubble = h('div', { class: action ? 'dt-action' : 'dt-bubble' });
             for (const n of g) bubble.append(n);
-            rows.push(h('div', { class: `dt-row${action ? ' dt-row-action' : ''}` }, bubble));
+            const row = h('div', { class: `dt-row${action ? ' dt-row-action' : ''}` }, bubble);
+            rows.push(row); items.push(row);
         }
         const lastBubbleRow = [...rows].reverse().find(r => !r.classList.contains('dt-row-action') && !r.classList.contains('dt-row-info'));
         if (time && lastBubbleRow) lastBubbleRow.append(h('span', { class: 'dt-time', text: time }));
-        wrap.append(...rows);
-        // Blank leftovers (whitespace between paragraphs) are dropped from view but kept inside the wrap.
-        for (const g of groups) if (!useful.includes(g)) for (const n of g) wrap.append(n);
+        wrap.append(...items);
         text.append(wrap);
         applyReveal(mesEl);
     } catch (e) {
@@ -881,7 +895,7 @@ function scanChat(force = false, light = false) {
     if (!state.ready) return;
     const inSeg = segMembers();
     const els = document.querySelectorAll('#chat .mes');
-    if (!inSeg.includes(true) && !document.querySelector('#chat .mes.dt-sms')) return;
+    if (!inSeg.includes(true) && !document.querySelector('#chat .mes.dt-sms')) { queueStick(); return; }
     els.forEach((el) => {
         const sms = !!inSeg[Number(el.getAttribute('mesid'))] && el.getAttribute('is_system') !== 'true';
         if (!sms) { if (el.classList.contains('dt-sms')) clearPart(el); return; }
@@ -891,6 +905,7 @@ function scanChat(force = false, light = false) {
     refreshParts(inSeg);
     refreshRuns();
     refreshUnread();
+    queueStick();
 }
 // Box edges: a header and start date on the first message, "ended" under the last one, day lines in between.
 function refreshParts(inSeg) {
@@ -958,6 +973,66 @@ function refreshParts(inSeg) {
             end?.remove();
         }
     });
+}
+// ---------- sticky box header ----------
+// While a box's own header has scrolled above the chat and the box is still in view, a copy of the header stays at
+// the top of the chat. It lives in #sheld (beside #chat, never inside it) and lets taps through.
+function queueStick() {
+    if (state.stickQueued) return;
+    state.stickQueued = true;
+    requestAnimationFrame(() => {
+        state.stickQueued = false;
+        paintStick();
+    });
+}
+function paintStick() {
+    try {
+        const chatEl = document.getElementById('chat');
+        let bar = document.getElementById('dt_stick');
+        const firsts = chatEl ? chatEl.querySelectorAll(':scope > .mes.dt-sms.dt-sms-first') : [];
+        const cr = chatEl?.getBoundingClientRect();
+        if (!firsts.length || !cr || cr.height < 80) { bar?.remove(); return; }
+        let hit = null;
+        for (const f of firsts) {
+            const head = f.querySelector(':scope > .dt-sms-top .dt-sms-head');
+            if (!head) continue;
+            if (head.getBoundingClientRect().top >= cr.top) break; // this header (and every later one) is still in view
+            let end = f;
+            for (let n = f; n && n.classList?.contains('dt-sms'); n = n.nextElementSibling) {
+                end = n;
+                if (n.classList.contains('dt-sms-last')) break;
+            }
+            if (end.getBoundingClientRect().bottom > cr.top + 70) hit = { f, head, end };
+        }
+        if (!hit) { bar?.remove(); return; }
+        const sheld = chatEl.parentElement;
+        if (!bar) {
+            bar = h('div', { id: 'dt_stick', 'aria-hidden': 'true' },
+                h('div', { class: 'dt-sms-head' },
+                    h('img', { class: 'dt-sms-av', alt: '' }),
+                    h('div', { class: 'dt-sms-who' }, h('div', { class: 'dt-sms-name' }), h('div', { class: 'dt-sms-sub' })),
+                    h('span', { class: 'dt-stick-pill' })));
+        }
+        if (bar.parentElement !== sheld) sheld.append(bar);
+        const src = hit.head.querySelector('.dt-sms-av')?.getAttribute('src') || '';
+        const img = bar.querySelector('.dt-sms-av');
+        if (src && img.getAttribute('src') !== src) img.setAttribute('src', src);
+        img.style.display = src ? '' : 'none';
+        setText(bar.querySelector('.dt-sms-name'), hit.head.querySelector('.dt-sms-name')?.textContent || '');
+        const start = hit.f.querySelector(':scope > .dt-sms-top .dt-sms-start')?.textContent || '';
+        setText(bar.querySelector('.dt-sms-sub'), [t('headSub'), start].filter(Boolean).join(' · '));
+        const open = state.on && !hit.end.classList.contains('dt-sms-closed');
+        const pill = bar.querySelector('.dt-stick-pill');
+        setText(pill, t('chipMode'));
+        pill.style.display = open ? '' : 'none';
+        const hr = hit.head.getBoundingClientRect();
+        const left = `${Math.round(hr.left)}px`, top = `${Math.round(cr.top)}px`, width = `${Math.round(hr.width)}px`;
+        if (bar.style.left !== left) bar.style.left = left;
+        if (bar.style.top !== top) bar.style.top = top;
+        if (bar.style.width !== width) bar.style.width = width;
+    } catch (e) {
+        console.error('[Double Text] sticky header', e);
+    }
 }
 function setText(el, text) { if (el && el.textContent !== text) el.textContent = text; }
 function startLabel(id, story) {
@@ -1479,16 +1554,21 @@ function renderQueueButton() {
 // wants more room for the input box. The wand menu item is always there, so the mode can be turned on either way.
 function ensureToggle() {
     let btn = document.getElementById('dt_toggle');
-    if (settings().toggleSpot === 'menu') {
+    const spot = settings().toggleSpot;
+    if (spot === 'menu') {
         btn?.remove();
     } else {
+        if (btn && btn.dataset.spot !== spot) { btn.remove(); btn = null; }
         if (!btn) {
-            const left = document.getElementById('leftSendForm');
-            if (left) {
-                btn = h('div', { id: 'dt_toggle', class: 'fa-solid fa-mobile-screen-button interactable', role: 'button', tabindex: '0' });
+            const box = document.getElementById(spot === 'right' ? 'rightSendForm' : 'leftSendForm');
+            if (box) {
+                btn = h('div', { id: 'dt_toggle', class: 'interactable', role: 'button', tabindex: '0', 'data-spot': spot, text: '📱' });
                 btn.addEventListener('click', () => toggleMode());
+                btn.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleMode(); } });
                 const opts = document.getElementById('options_button');
-                if (opts && opts.parentElement === left) opts.after(btn); else left.append(btn);
+                if (spot === 'right') box.prepend(btn);
+                else if (opts && opts.parentElement === box) opts.after(btn);
+                else box.append(btn);
             }
         }
         if (btn) {
@@ -1617,7 +1697,7 @@ function buildModalBody() {
         section(t('plainBgName'), t('plainBgDesc'), seg('plainBg', [[true, t('on')], [false, t('off')]])),
         section(t('hideThinkingName'), t('hideThinkingDesc'), seg('hideThinking', [[true, t('on')], [false, t('off')]])),
         section(t('swipeName'), t('swipeDesc'), seg('swipeShow', [['tidy', t('swipeTidy')], ['fold', t('swipeFold')], ['keep', t('swipeKeep')]])),
-        section(t('spotName'), t('spotDesc'), seg('toggleSpot', [['input', t('spotInput')], ['menu', t('spotMenu')]])),
+        section(t('spotName'), t('spotDesc'), seg('toggleSpot', [['input', t('spotInput')], ['right', t('spotRight')], ['menu', t('spotMenu')]])),
         section(t('askNoInfoName'), t('askNoInfoDesc'), seg('askNoInfo', [[false, t('off')], [true, t('on')]])),
         section(t('switchName'), switchDesc(), seg('switchKind', [['none', t('switchNone')], ['preset', t('switchPreset')], ['profile', t('switchProfile')]]), target),
         h('div', { class: 'dt-sec dt-sec-row' },
@@ -1715,7 +1795,7 @@ function buildPanel() {
         h('small', { class: 'dt-pdesc', text: t('hideThinkingDesc') }),
         row(t('swipeName'), select('swipeShow', [['tidy', t('swipeTidy')], ['fold', t('swipeFold')], ['keep', t('swipeKeep')]])),
         h('small', { class: 'dt-pdesc', text: t('swipeDesc') }),
-        row(t('spotName'), select('toggleSpot', [['input', t('spotInput')], ['menu', t('spotMenu')]])),
+        row(t('spotName'), select('toggleSpot', [['input', t('spotInput')], ['right', t('spotRight')], ['menu', t('spotMenu')]])),
         h('small', { class: 'dt-pdesc', text: t('spotDesc') }),
         row(t('timingName'), select('replyMode', [['auto', t('timingAuto')], ['manual', t('timingManual')]])),
         row(`${t('waitName')} (${t('secUnit', { n: '' }).trim() || 's'})`, wait),
@@ -1819,11 +1899,14 @@ async function init() {
     if (chatEl) {
         new MutationObserver(() => { queueScan(); queuePaint(); }).observe(chatEl, { childList: true, subtree: true });
         chatEl.addEventListener('click', onChatClick);
+        chatEl.addEventListener('scroll', queueStick, { passive: true });
     }
     textarea()?.addEventListener('keydown', onKeyDown, true);
     watchGenerating();
     window.visualViewport?.addEventListener('resize', sizeModal);
     window.addEventListener('resize', sizeModal);
+    window.visualViewport?.addEventListener('resize', queueStick);
+    window.addEventListener('resize', queueStick);
     document.addEventListener('visibilitychange', onVisibility);
     applyLook();
     applyPrompt();

@@ -7,7 +7,7 @@ Texting for SillyTavern. Turn on 📱 in the middle of your story to text the ch
 ## What it does
 
 - **📱 Texting**: one button next to the menu button starts texting from the next message; press it again to stop. Each chat remembers whether it was on.
-- **Message box**: the messages sent while texting show in a box about a phone's width (centred on PC), with the contact's name at the top, the start date and time, and "End of texts" once you stop. The rest of the chat keeps your theme, and the box stays where it was after you turn texting off. Inside the box the look is the same in every theme: its own colors (auto, light or dark), plain font, avatar and name above the bubbles (or beside them, a setting), a small tail on the last bubble of a run. Avatar size and shape stay as your theme has them.
+- **Message box**: the messages sent while texting show in a box about a phone's width (centred on PC), with the contact's name at the top, the start date and time, and "End of texts" once you stop. While you scroll through a long box, its name line stays at the top of the chat. The rest of the chat keeps your theme, and the box stays where it was after you turn texting off. Inside the box the look is the same in every theme: its own colors (auto, light or dark), plain font, avatar and name above the bubbles (or beside them, a setting), a small tail on the last bubble of a run. Avatar size and shape stay as your theme has them.
 - **Send in a row**: send messages as usual. The AI waits instead of replying to each one.
 - **One reply, many bubbles**: when you go quiet for a few seconds (or tap **Reply now**), the AI is called once. Its reply is split by blank lines into bubbles that arrive one by one with a typing indicator. Tap the chat to show them all at once.
 - **Read receipts**: your bubbles show a small "1" until the AI starts replying.
@@ -30,7 +30,7 @@ https://github.com/Near7707/Double-Text
 ## How to use
 
 1. Open a one-on-one chat (group chats are not supported yet).
-2. Tap the 📱 button next to the menu button below the chat, or pick **Texting** in the extensions (wand) menu. If the input box gets too narrow, set **📱 button** to *Wand menu only*.
+2. Tap the 📱 button next to the menu button below the chat, or pick **Texting** in the extensions (wand) menu. In **📱 button** you can move it to the right of the input box (before the send button), or keep it only in the wand menu if the input box gets too narrow.
 3. Send a few messages. A bar above the input shows the countdown, **Reply now**, and **Cancel**.
 4. Use the ⚙ button on that bar for quick settings. All settings are also in **Extensions → Double Text**.
 
@@ -44,7 +44,7 @@ https://github.com/Near7707/Double-Text
 | Avatar | Above bubbles (default): avatar and name on one line, bubbles below with more room. Beside bubbles: the avatar next to the run of bubbles. |
 | Show my avatar and name | On by default, on the right, once per run of messages |
 | Bubble tails | On by default. A small tail on the last bubble of a run. |
-| 📱 button | Next to input (default) / Wand menu only. Texting is always in the wand menu too. |
+| 📱 button | Left of input (default) / Right of input / Wand menu only. Texting is always in the wand menu too. |
 | Solid message box | On by default. Turn off to let the chat background show through the box a little. |
 | Hide the thinking box | On by default. The model's thinking box is hidden in the message box; tap a bubble to see it. Nothing is deleted. |
 | Swipe arrows | Tidy (default): hide "1/1" when there is only one reply. Fold: show the arrows when you tap a bubble. As is: SillyTavern's own look. Finger swipes on phones work in every mode. |
@@ -98,7 +98,7 @@ See [LICENSE](LICENSE).
 ### 할 수 있는 것
 
 - **📱 문자**: 메뉴 버튼 옆 버튼을 누르면 다음 메시지부터 문자가 시작되고, 다시 누르면 끝나요. 방마다 켜 둔 걸 기억해요.
-- **메시지 상자**: 문자로 주고받은 메시지는 폰 폭 정도의 상자 안에 보여요(PC에서는 가운데). 상자 위에는 상대 이름과 시작 날짜·시간, 끝나면 "문자 끝"이 붙어요. 나머지 채팅은 테마 그대로이고, 문자를 꺼도 상자는 그 자리에 남아요. 상자 안은 어떤 테마든 같아요: 확장의 색(자동/밝게/어둡게), 기본 고딕 글꼴, 프사와 이름은 말풍선 위(설정에서 옆으로), 묶음의 마지막 말풍선에 작은 꼬리. 프사 크기와 모양은 테마 그대로예요.
+- **메시지 상자**: 문자로 주고받은 메시지는 폰 폭 정도의 상자 안에 보여요(PC에서는 가운데). 상자 위에는 상대 이름과 시작 날짜·시간, 끝나면 "문자 끝"이 붙어요. 긴 상자를 스크롤하는 동안에는 상대 이름 줄이 채팅 맨 위에 붙어 있어요. 나머지 채팅은 테마 그대로이고, 문자를 꺼도 상자는 그 자리에 남아요. 상자 안은 어떤 테마든 같아요: 확장의 색(자동/밝게/어둡게), 기본 고딕 글꼴, 프사와 이름은 말풍선 위(설정에서 옆으로), 묶음의 마지막 말풍선에 작은 꼬리. 프사 크기와 모양은 테마 그대로예요.
 - **이야기 속 문자**: AI에게는 그 세계에 맞는 수단으로 문자를 주고받는다고 알려요. 상자 안에서 날이 바뀌면 날짜 줄이 생기고, 채팅을 안 보고 있을 때 답이 오면 새 메시지 알림이 떠요(위로 밀면 닫혀요). 이야기상 이유가 있으면 가끔 캐릭터가 읽고 답을 안 하거나(읽씹) 아예 안 읽기도(안읽씹) 해요. 다시 보내면 답이 와요. 저절로 오는 답에서만 생기고, "답 받기"를 누르면 항상 답이 와요.
 - **연달아 보내기**: 평소처럼 보내면 돼요. AI는 메시지마다 답하지 않고 기다려요.
 - **한 번 생성, 여러 말풍선**: 몇 초 동안 조용하면(또는 **지금 답 받기**를 누르면) AI를 한 번만 불러요. 답은 빈 줄 기준으로 나뉘어 "입력 중" 표시와 함께 하나씩 도착해요. 채팅을 누르면 한꺼번에 보여요.
@@ -121,7 +121,7 @@ https://github.com/Near7707/Double-Text
 ### 쓰는 법
 
 1. 1:1 채팅방을 열어요(그룹 채팅은 아직 지원하지 않아요).
-2. 채팅 아래 메뉴 버튼 옆의 📱 버튼을 누르거나, 마법봉(확장) 메뉴에서 **문자**를 골라요. 입력칸이 너무 좁아지면 **📱 버튼 위치**를 *마법봉 메뉴에만*으로 바꿔요.
+2. 채팅 아래 메뉴 버튼 옆의 📱 버튼을 누르거나, 마법봉(확장) 메뉴에서 **문자**를 골라요. **📱 버튼 위치**에서 입력칸 오른쪽(보내기 버튼 앞)으로 옮기거나, 입력칸이 너무 좁아지면 *마법봉 메뉴에만*으로 바꿀 수 있어요.
 3. 메시지를 몇 개 보내요. 입력칸 위 막대에 남은 시간, **지금 답 받기**, **취소**가 보여요.
 4. 막대의 ⚙ 버튼으로 빠른 설정을 열어요. 전체 설정은 **확장 → Double Text**에도 있어요.
 
