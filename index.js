@@ -3,7 +3,7 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.17';
+const VERSION = '0.1.18';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
 const SETTINGS_VERSION = 4;
@@ -50,7 +50,7 @@ const DEFAULTS = {
     plainBg: true,
     hideThinking: true,
     swipeShow: 'tidy',
-    toggleSpot: 'input',
+    toggleSpot: 'right',
     queueHintSeen: false,
     preset: '',
     profile: '',
@@ -1550,7 +1550,7 @@ function renderQueueButton() {
 }
 
 // ---------- toggle button ----------
-// The 📱 button sits next to the menu button, or only in the extensions (wand) menu when the user
+// The 📱 button sits right after the input box (default) or next to the menu button, or only in the extensions (wand) menu when the user
 // wants more room for the input box. The wand menu item is always there, so the mode can be turned on either way.
 function ensureToggle() {
     let btn = document.getElementById('dt_toggle');
@@ -1697,7 +1697,7 @@ function buildModalBody() {
         section(t('plainBgName'), t('plainBgDesc'), seg('plainBg', [[true, t('on')], [false, t('off')]])),
         section(t('hideThinkingName'), t('hideThinkingDesc'), seg('hideThinking', [[true, t('on')], [false, t('off')]])),
         section(t('swipeName'), t('swipeDesc'), seg('swipeShow', [['tidy', t('swipeTidy')], ['fold', t('swipeFold')], ['keep', t('swipeKeep')]])),
-        section(t('spotName'), t('spotDesc'), seg('toggleSpot', [['input', t('spotInput')], ['right', t('spotRight')], ['menu', t('spotMenu')]])),
+        section(t('spotName'), t('spotDesc'), seg('toggleSpot', [['right', t('spotRight')], ['input', t('spotInput')], ['menu', t('spotMenu')]])),
         section(t('askNoInfoName'), t('askNoInfoDesc'), seg('askNoInfo', [[false, t('off')], [true, t('on')]])),
         section(t('switchName'), switchDesc(), seg('switchKind', [['none', t('switchNone')], ['preset', t('switchPreset')], ['profile', t('switchProfile')]]), target),
         h('div', { class: 'dt-sec dt-sec-row' },
@@ -1795,7 +1795,7 @@ function buildPanel() {
         h('small', { class: 'dt-pdesc', text: t('hideThinkingDesc') }),
         row(t('swipeName'), select('swipeShow', [['tidy', t('swipeTidy')], ['fold', t('swipeFold')], ['keep', t('swipeKeep')]])),
         h('small', { class: 'dt-pdesc', text: t('swipeDesc') }),
-        row(t('spotName'), select('toggleSpot', [['input', t('spotInput')], ['right', t('spotRight')], ['menu', t('spotMenu')]])),
+        row(t('spotName'), select('toggleSpot', [['right', t('spotRight')], ['input', t('spotInput')], ['menu', t('spotMenu')]])),
         h('small', { class: 'dt-pdesc', text: t('spotDesc') }),
         row(t('timingName'), select('replyMode', [['auto', t('timingAuto')], ['manual', t('timingManual')]])),
         row(`${t('waitName')} (${t('secUnit', { n: '' }).trim() || 's'})`, wait),
