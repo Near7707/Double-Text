@@ -3,7 +3,7 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.33';
+const VERSION = '0.1.34';
 const GROUPS_KEY = 'double_text_groups_v1';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
@@ -250,10 +250,17 @@ function charOf() {
     if (c.groupId || c.characterId === undefined || c.characterId === null) return null;
     return c.characters?.[c.characterId] || null;
 }
+// Latest choice per card (by avatar) while its save is on the way: the screen and the AI follow it,
+// whatever an older save in the line does to the loaded card meanwhile.
+const charPending = new Map();
+function charCanSave() {
+    const c = ctx();
+    return typeof c.writeExtensionFieldBulk === 'function' || typeof c.writeExtensionField === 'function';
+}
 function charPrefs() {
     const ch = charOf();
     // A character not fully loaded yet has no extension fields to read: follow the settings for now.
-    const x = ch && !ch.shallow ? ch.data?.extensions?.[CHAR_FIELD] : null;
+    const x = ch && !ch.shallow ? (charPending.get(ch.avatar)?.want ?? ch.data?.extensions?.[CHAR_FIELD]) : null;
     return {
         tempo: TEMPOS.includes(x?.tempo) ? x.tempo : '',
         len: LENS.includes(x?.len) ? x.len : '',
@@ -268,28 +275,76 @@ function firstBase() {
     return firstMinutes(settings().firstMin * k);
 }
 let charWrite = Promise.resolve();
+function charSaved(ch) {
+    const x = ch?.data?.extensions?.[CHAR_FIELD];
+    return { tempo: TEMPOS.includes(x?.tempo) ? x.tempo : '', len: LENS.includes(x?.len) ? x.len : '' };
+}
 function setCharPref(key, val) {
-    const c = ctx();
     const ch = charOf();
-    if (!ch || ch.shallow || typeof c.writeExtensionField !== 'function') return;
-    const next = { ...charPrefs(), [key]: val };
+    if (!ch || ch.shallow || !charCanSave()) return;
     const avatar = ch.avatar;
+    const p = charPending.get(avatar) || { was: charSaved(ch), n: 0 };
+    p.want = { ...charPrefs(), [key]: val };
+    p.n += 1;
+    charPending.set(avatar, p);
+    const n = p.n;
+    // One save at a time. Each sends the newest choice for its card, so an older one never brings back a past choice.
+    charWrite = charWrite.then(() => saveCharPref(avatar, n)).catch(e => console.error('[Double Text] character setting', e));
+    applyPrompt();
+    if (key === 'tempo') syncFirst(true);
+    renderAll();
+}
+async function saveCharPref(avatar, n) {
+    const p = charPending.get(avatar);
+    if (!p || p.n !== n) return; // a newer choice has its own save queued, or the card was deleted
+    const c = ctx();
+    const want = p.want;
     const unset = c.constants?.unset;
-    const value = !next.tempo && !next.len && unset ? unset : { tempo: next.tempo, len: next.len };
-    // One write after another, each for the card it was meant for (the list order can change meanwhile).
-    charWrite = charWrite.then(async () => {
-        const id = (ctx().characters || []).findIndex(x => x?.avatar === avatar);
-        if (id < 0) return;
-        await ctx().writeExtensionField(id, CHAR_FIELD, value);
-    }).catch(e => console.error('[Double Text] character setting', e));
-    // writeExtensionField changes the loaded card at once when it runs; until then the screen shows the choice.
-    if (!ch.data || typeof ch.data !== 'object') ch.data = {};
-    if (!ch.data.extensions || typeof ch.data.extensions !== 'object') ch.data.extensions = {};
-    if (value === unset) delete ch.data.extensions[CHAR_FIELD];
-    else ch.data.extensions[CHAR_FIELD] = value;
+    const value = !want.tempo && !want.len && unset ? unset : { tempo: want.tempo, len: want.len };
+    let ok = true;
+    try {
+        if (typeof c.writeExtensionFieldBulk === 'function') {
+            // Reports per card whether it was saved (the single-card helper hides a failed request).
+            const res = await c.writeExtensionFieldBulk([avatar], CHAR_FIELD, value);
+            ok = !!(res?.updated?.includes(avatar) || (value === unset && res?.skipped?.includes(avatar)));
+        } else {
+            const id = (c.characters || []).findIndex(x => x?.avatar === avatar);
+            if (id < 0) ok = false;
+            else await c.writeExtensionField(id, CHAR_FIELD, value);
+        }
+    } catch (e) { console.error('[Double Text] character setting', e); ok = false; }
+    const now = charPending.get(avatar);
+    if (now !== p) return; // deleted or renamed meanwhile
+    if (ok) {
+        p.was = { ...want };
+        if (p.n === n) charPending.delete(avatar);
+        return;
+    }
+    // Failed: back to what the card last held, unless a newer choice is already on its way.
+    if (p.n !== n) return;
+    charPending.delete(avatar);
+    const ch = (c.characters || []).find(x => x?.avatar === avatar);
+    if (ch?.data?.extensions) {
+        if (!p.was.tempo && !p.was.len) delete ch.data.extensions[CHAR_FIELD];
+        else ch.data.extensions[CHAR_FIELD] = { ...p.was };
+    }
+    toast('warning', 'charSaveFail');
     applyPrompt();
     syncFirst(true);
     renderAll();
+}
+// A deleted card drops its waiting save; a renamed one takes it along.
+function onCharDeleted(data) {
+    const avatar = data?.character?.avatar;
+    if (avatar) charPending.delete(avatar);
+}
+function onCharRenamed(oldAvatar, newAvatar) {
+    const p = charPending.get(oldAvatar);
+    if (!p || !newAvatar) return;
+    charPending.delete(oldAvatar);
+    charPending.set(newAvatar, p);
+    const n = p.n;
+    charWrite = charWrite.then(() => saveCharPref(newAvatar, n)).catch(e => console.error('[Double Text] character setting', e));
 }
 
 // ---------- AI instruction ----------
@@ -2310,7 +2365,7 @@ function charCard() {
     const set = !!(cp.tempo || cp.len);
     const pick = (key, val, label, cur) => h('button', {
         class: `dt-segbtn${cur === val ? ' dt-on' : ''}${val ? '' : ' dt-dflt'}`, type: 'button', 'aria-pressed': String(cur === val),
-        disabled: ch.shallow || undefined, onclick: () => setCharPref(key, val),
+        disabled: ch.shallow || !charCanSave() || undefined, onclick: () => setCharPref(key, val),
     }, label);
     const rowOf = (name, key, opts) => h('div', { class: 'dt-crow' }, h('span', { class: 'dt-clab', text: name }),
         h('div', { class: 'dt-seg', role: 'group', 'aria-label': name }, opts.map(([v, l]) => pick(key, v, l, cp[key]))));
@@ -2587,7 +2642,7 @@ function buildPanel() {
     const charSelect = (key, options) => {
         const sel = h('select', { class: 'text_pole' }, options.map(([v, l]) => h('option', { value: v, text: l })));
         sel.value = cp[key];
-        if (!ch || ch.shallow) sel.disabled = true;
+        if (!ch || ch.shallow || !charCanSave()) sel.disabled = true;
         sel.addEventListener('change', () => setCharPref(key, sel.value));
         return sel;
     };
@@ -2738,6 +2793,8 @@ async function init() {
     on(ev.CHARACTER_MESSAGE_RENDERED, onCharacterRendered);
     on(ev.USER_MESSAGE_RENDERED, () => { queueScan(); refreshUnread(); renderBar(); syncFirst(); });
     on(ev.CHAT_CHANGED, onChatChanged);
+    on(ev.CHARACTER_DELETED, onCharDeleted);
+    on(ev.CHARACTER_RENAMED, onCharRenamed);
     for (const name of [ev.MESSAGE_SWIPED, ev.MESSAGE_UPDATED, ev.MESSAGE_EDITED, ev.MESSAGE_DELETED, ev.MORE_MESSAGES_LOADED]) {
         on(name, () => { queueScan(); refreshUnread(); renderBar(); syncFirst(); });
     }
