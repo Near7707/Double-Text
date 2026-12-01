@@ -3,7 +3,7 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.32';
+const VERSION = '0.1.33';
 const GROUPS_KEY = 'double_text_groups_v1';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
@@ -239,6 +239,59 @@ function lastIsUser() {
 }
 function inputEvent(el) { el.dispatchEvent(new Event('input', { bubbles: true })); }
 
+// ---------- this character (kept in the character card) ----------
+// A 1:1 character's own tempo and reply length, in the card's extension field, so they follow a rename,
+// copy with a duplicate and go with the card. Empty = follow the settings for everyone.
+const CHAR_FIELD = 'double_text';
+const TEMPOS = ['fast', 'normal', 'slow'];
+const LENS = ['short', 'moment', 'preset'];
+function charOf() {
+    const c = ctx();
+    if (c.groupId || c.characterId === undefined || c.characterId === null) return null;
+    return c.characters?.[c.characterId] || null;
+}
+function charPrefs() {
+    const ch = charOf();
+    // A character not fully loaded yet has no extension fields to read: follow the settings for now.
+    const x = ch && !ch.shallow ? ch.data?.extensions?.[CHAR_FIELD] : null;
+    return {
+        tempo: TEMPOS.includes(x?.tempo) ? x.tempo : '',
+        len: LENS.includes(x?.len) ? x.len : '',
+    };
+}
+function replyLen() { return charPrefs().len || settings().replyLen; }
+function bubblePace() { return charPrefs().tempo || settings().pace; }
+// Fast halves the text-first wait, slow doubles it.
+function firstBase() {
+    const tempo = charPrefs().tempo;
+    const k = tempo === 'fast' ? 0.5 : tempo === 'slow' ? 2 : 1;
+    return firstMinutes(settings().firstMin * k);
+}
+let charWrite = Promise.resolve();
+function setCharPref(key, val) {
+    const c = ctx();
+    const ch = charOf();
+    if (!ch || ch.shallow || typeof c.writeExtensionField !== 'function') return;
+    const next = { ...charPrefs(), [key]: val };
+    const avatar = ch.avatar;
+    const unset = c.constants?.unset;
+    const value = !next.tempo && !next.len && unset ? unset : { tempo: next.tempo, len: next.len };
+    // One write after another, each for the card it was meant for (the list order can change meanwhile).
+    charWrite = charWrite.then(async () => {
+        const id = (ctx().characters || []).findIndex(x => x?.avatar === avatar);
+        if (id < 0) return;
+        await ctx().writeExtensionField(id, CHAR_FIELD, value);
+    }).catch(e => console.error('[Double Text] character setting', e));
+    // writeExtensionField changes the loaded card at once when it runs; until then the screen shows the choice.
+    if (!ch.data || typeof ch.data !== 'object') ch.data = {};
+    if (!ch.data.extensions || typeof ch.data.extensions !== 'object') ch.data.extensions = {};
+    if (value === unset) delete ch.data.extensions[CHAR_FIELD];
+    else ch.data.extensions[CHAR_FIELD] = value;
+    applyPrompt();
+    syncFirst(true);
+    renderAll();
+}
+
 // ---------- AI instruction ----------
 function applyPrompt() {
     const c = ctx();
@@ -251,8 +304,9 @@ function applyPrompt() {
         try { c.setExtensionPrompt(PROMPT_KEY, text, 1, 0, false, 0); } catch (e) { console.error('[Double Text] prompt', e); }
         return;
     }
-    if (text && s.replyLen !== 'preset') text += `\n${LENGTH_FREE_LINE}`;
-    if (text && s.replyLen === 'short') text += `\n${LENGTH_SHORT_LINE}`;
+    const len = replyLen();
+    if (text && len !== 'preset') text += `\n${LENGTH_FREE_LINE}`;
+    if (text && len === 'short') text += `\n${LENGTH_SHORT_LINE}`;
     if (text && s.askNoInfo) text += `\n${NO_INFO_LINE}`;
     if (text && state.shortHint) text += `\n${SHORT_HINT}`;
     if (text && state.allowSkip) text += `\n${NO_REPLY_LINE}`;
@@ -557,7 +611,7 @@ function firstStreak(end) {
 // The wait before the next text-first: the 2nd and 3rd follow the pace setting.
 function firstWaitMins(n) {
     const s = settings();
-    const base = s.firstMin;
+    const base = firstBase();
     if (!n || s.firstPace === 'same') return base;
     if (s.firstPace === 'slow') return Math.min(FIRST_MAX * 4, base * (2 ** n));
     return Math.max(FIRST_MIN, Math.ceil(base / (2 ** n)));
@@ -1598,7 +1652,7 @@ function stepReveal() {
     keepBottom();
     const rows = rowsOf(mesEl);
     if (r.shown >= rows.length) { finishReveal(); return; }
-    const p = PACE_MS[settings().pace] || PACE_MS.normal;
+    const p = PACE_MS[bubblePace()] || PACE_MS.normal;
     const next = rows[r.shown];
     const len = next?.classList.contains('dt-row-info') || next?.classList.contains('dt-row-panel') ? 0 : (next?.textContent || '').length;
     const delay = Math.min(p.max, p.base + len * p.per);
@@ -1984,7 +2038,7 @@ function firstLabel() {
 function firstButton(compact) {
     const s = settings();
     const { on, text } = firstLabel();
-    const tip = on ? t('firstBtnTipOn', { n: s.firstMin }) : t('firstBtnTipOff');
+    const tip = on ? t('firstBtnTipOn', { n: firstBase() }) : t('firstBtnTipOff');
     const btn = h('button', {
         class: `dt-firstbtn${on ? ' dt-on' : ''}${compact ? ' dt-compact' : ''}`, type: 'button', 'aria-pressed': String(on),
         'aria-label': `${t('firstName')}: ${text}`, title: tip,
@@ -2229,7 +2283,7 @@ function group(name, label, dflt, ...children) {
 // One line: name (and a short note) on the left, small buttons on the right.
 function line(name, note, control) {
     return h('div', { class: 'dt-sec dt-sec-row' },
-        h('div', { class: 'dt-grow' }, h('div', { class: 'dt-name', text: name }), note ? h('div', { class: 'dt-desc', text: note }) : null),
+        h('div', { class: 'dt-grow' }, h('div', { class: 'dt-name', text: name }), note ? (typeof note === 'string' ? h('div', { class: 'dt-desc', text: note }) : note) : null),
         control);
 }
 function modeCard() {
@@ -2247,8 +2301,34 @@ function modeCard() {
         h('div', { class: 'dt-mseg' }, btn('talk', '💬', t('modeTalk')), btn('text', '📱', t('modeText'))),
         h('div', { class: 'dt-desc', text: blocked ? t(c.groupId ? 'groupOff' : 'noChat') : t('roomModeDesc') }));
 }
+const charNote = (text) => h('div', { class: 'dt-desc dt-cnote', text });
+// This character's own tempo and reply length (1:1 chats only).
+function charCard() {
+    const ch = charOf();
+    if (!ch || !chatKey()) return null;
+    const cp = charPrefs();
+    const set = !!(cp.tempo || cp.len);
+    const pick = (key, val, label, cur) => h('button', {
+        class: `dt-segbtn${cur === val ? ' dt-on' : ''}${val ? '' : ' dt-dflt'}`, type: 'button', 'aria-pressed': String(cur === val),
+        disabled: ch.shallow || undefined, onclick: () => setCharPref(key, val),
+    }, label);
+    const rowOf = (name, key, opts) => h('div', { class: 'dt-crow' }, h('span', { class: 'dt-clab', text: name }),
+        h('div', { class: 'dt-seg', role: 'group', 'aria-label': name }, opts.map(([v, l]) => pick(key, v, l, cp[key]))));
+    const desc = cp.tempo === 'fast' ? t('charFastDesc') : cp.tempo === 'slow' ? t('charSlowDesc') : t('charDesc');
+    return h('div', { class: `dt-charcard${set ? ' dt-set' : ''}` },
+        h('div', { class: 'dt-ctop' },
+            h('span', { class: 'dt-cname', text: t('charName', { name: ch.name || '…' }) }),
+            h('span', { class: `dt-cpill${set ? ' dt-set' : ''}`, text: set ? t('charSet') : t('charFollow') })),
+        rowOf(t('tempoName'), 'tempo', [['', t('charAll')], ['fast', t('tempoFast')], ['normal', t('tempoNormal')], ['slow', t('tempoSlow')]]),
+        rowOf(t('lenName'), 'len', [['', t('charAll')], ['short', t('lenShortShort')], ['moment', t('lenMomentShort')], ['preset', t('lenPresetShort')]]),
+        h('div', { class: 'dt-desc', text: desc }));
+}
 function buildModalBody() {
     const s = settings();
+    const cp = charPrefs();
+    const who = charOf()?.name || '…';
+    const lenLabel = (v) => t(v === 'short' ? 'lenShortShort' : v === 'moment' ? 'lenMomentShort' : 'lenPresetShort');
+    const tempoLabel = (v) => t(v === 'fast' ? 'tempoFast' : v === 'slow' ? 'tempoSlow' : 'tempoNormal');
     const alertSw = h('button', { class: `dt-switch${s.textAlert ? ' dt-on' : ''}`, type: 'button', role: 'switch', 'aria-checked': String(!!s.textAlert), 'aria-label': t('alertName'), onclick: () => setSetting('textAlert', !s.textAlert) }, h('span'));
     const range = h('input', { type: 'range', min: '3', max: '30', step: '1', value: String(s.waitSec), 'aria-label': t('waitName') });
     const rangeVal = h('span', { class: 'dt-rangeval', text: t('secUnit', { n: s.waitSec }) });
@@ -2265,7 +2345,8 @@ function buildModalBody() {
     const firstSw = h('button', { class: `dt-switch${s.firstText ? ' dt-on' : ''}`, type: 'button', role: 'switch', 'aria-checked': String(!!s.firstText), 'aria-label': t('firstName'), onclick: () => setSetting('firstText', !s.firstText) }, h('span'));
     const firstNum = h('input', { type: 'number', class: 'dt-num', min: String(FIRST_MIN), max: String(FIRST_MAX), step: '1', inputmode: 'numeric', value: String(s.firstMin), 'aria-label': t('firstMinName') });
     firstNum.addEventListener('change', () => setSetting('firstMin', firstNum.value));
-    const firstWait = line(t('firstWaitName'), null, h('div', { class: 'dt-numrow' },
+    const firstNote = cp.tempo && cp.tempo !== 'normal' ? charNote(t('charFirstNote', { name: who, tempo: tempoLabel(cp.tempo), n: firstBase() })) : null;
+    const firstWait = line(t('firstWaitName'), firstNote, h('div', { class: 'dt-numrow' },
         seg('firstMin', [[3, t('minUnit', { n: 3 })], [5, t('minUnit', { n: 5 })], [10, t('minUnit', { n: 10 })], [30, t('minUnit', { n: 30 })]]),
         firstNum));
     const firstCount = line(t('firstMaxName'), null, seg('firstMax', [[1, t('timesUnit', { n: 1 })], [2, t('timesUnit', { n: 2 })], [3, t('timesUnit', { n: 3 })]]));
@@ -2277,10 +2358,11 @@ function buildModalBody() {
 
     return [
         modeCard(),
+        charCard(),
         line(t('alertName'), t('alertNote'), alertSw),
         group('talk', t('groupTalk'), true,
             line(t('styleName'), null, seg('style', [['talk', t('styleTalk')], ['action', t('styleActionShort')]])),
-            line(t('lenName'), null, seg('replyLen', [['short', t('lenShortShort')], ['moment', t('lenMomentShort')], ['preset', t('lenPresetShort')]])),
+            line(t('lenName'), cp.len ? charNote(t('charLenNote', { name: who, len: lenLabel(cp.len) })) : null, seg('replyLen', [['short', t('lenShortShort')], ['moment', t('lenMomentShort')], ['preset', t('lenPresetShort')]])),
             section(t('timingName'), null, seg('replyMode', [['auto', t('timingAuto')], ['manual', t('timingManual')]]), waitRow),
             line(t('clockName'), null, seg('clock', [['real', t('clockReal')], ['story', t('clockStoryShort')]])),
             line(t('askNoInfoShort'), null, seg('askNoInfo', [[false, t('off')], [true, t('on')]])),
@@ -2292,7 +2374,8 @@ function buildModalBody() {
             firstTagLine,
             h('div', { class: 'dt-sec dt-sec-row' },
                 h('button', { class: 'dt-btn dt-wide', type: 'button', onclick: editPrompt }, t('editPrompt')),
-                h('button', { class: 'dt-btn dt-wide', type: 'button', onclick: () => setSetting('pace', nextPace) }, t('paceButton', { pace: paceLabel })))),
+                h('button', { class: 'dt-btn dt-wide', type: 'button', onclick: () => setSetting('pace', nextPace) }, t('paceButton', { pace: paceLabel }),
+                    cp.tempo ? h('span', { class: 'dt-cnote', text: ` · ${tempoLabel(cp.tempo)}` }) : null))),
         group('look', t('groupLook'), false,
             line(t('schemeShort'), null, seg('scheme', [['auto', t('schemeAuto')], ['light', t('schemeLight')], ['dark', t('schemeDark')]])),
             line(t('avatarSpotName'), null, seg('avatarSpot', [['above', t('avatarAboveShort')], ['side', t('avatarSideShort')]])),
@@ -2499,11 +2582,24 @@ function buildPanel() {
     };
     const target = s.switchKind === 'none' ? null : row(t(s.switchKind === 'preset' ? 'presetSelect' : 'profileSelect'), targetSelect(s.switchKind, 'text_pole'));
     const head = (key) => h('div', { class: 'dt-phead', text: t(key) });
+    const ch = chatKey() ? charOf() : null;
+    const cp = charPrefs();
+    const charSelect = (key, options) => {
+        const sel = h('select', { class: 'text_pole' }, options.map(([v, l]) => h('option', { value: v, text: l })));
+        sel.value = cp[key];
+        if (!ch || ch.shallow) sel.disabled = true;
+        sel.addEventListener('change', () => setCharPref(key, sel.value));
+        return sel;
+    };
     root.replaceChildren(h('div', { class: 'dt-pbody' },
         row(t('roomModeName'), mode),
         h('small', { class: 'dt-pdesc', text: blocked ? t(ctx().groupId ? 'groupOff' : 'noChat') : t('roomModeDescLong') }),
         boolBox('textAlert', t('alertName')),
         h('small', { class: 'dt-pdesc', text: t('alertDesc') }),
+        h('div', { class: 'dt-phead', text: ch ? t('charName', { name: ch.name || '…' }) : t('charHead') }),
+        row(t('tempoName'), charSelect('tempo', [['', t('charAllLong')], ['fast', t('tempoFastLong')], ['normal', t('tempoNormal')], ['slow', t('tempoSlowLong')]])),
+        row(t('lenName'), charSelect('len', [['', t('charAllLong')], ['short', t('lenShort')], ['moment', t('lenMoment')], ['preset', t('lenPreset')]])),
+        h('small', { class: 'dt-pdesc', text: ch ? t('charDescLong') : t('charNone') }),
         head('groupTalk'),
         row(t('styleName'), select('style', [['talk', t('styleTalk')], ['action', t('styleAction')]])),
         h('small', { class: 'dt-pdesc', text: t('styleDesc') }),

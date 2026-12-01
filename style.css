@@ -1720,3 +1720,46 @@ body.dt-light #dt_bar .dt-alert-go { color: #3f679e; }
 }
 /* room under the quick settings while the phone keyboard is up (removed when the field loses focus) */
 #dt_modal .dt-kbpad { flex: none; pointer-events: none; }
+
+/* this character: its own tempo and reply length (a quiet card under the room mode; violet once set) */
+#dt_modal .dt-charcard {
+    margin: 6px 0 4px;
+    padding: 8px 10px 9px;
+    border-radius: 12px;
+    background: var(--dt-panel-field);
+    border: 1px solid #3a3f48;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+#dt_modal .dt-charcard.dt-set {
+    border-color: #8a7bd0;
+    background: rgba(138, 123, 208, 0.10);
+}
+#dt_modal .dt-ctop { display: flex; align-items: center; gap: 7px; }
+#dt_modal .dt-cname {
+    margin-right: auto;
+    min-width: 0;
+    font-weight: 700;
+    font-size: 0.93em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+#dt_modal .dt-cpill {
+    flex: none;
+    font-size: 0.74em;
+    padding: 2px 7px;
+    border-radius: 10px;
+    background: #4a4f59;
+    color: #d5d7dc;
+    white-space: nowrap;
+}
+#dt_modal .dt-cpill.dt-set { background: #6a5cb0; color: #fff; }
+#dt_modal .dt-crow { display: flex; align-items: center; gap: 10px; }
+#dt_modal .dt-clab { flex: 1; min-width: 0; font-size: 0.87em; white-space: nowrap; }
+#dt_modal .dt-crow .dt-seg { flex: none; grid-auto-columns: auto; }
+#dt_modal .dt-crow .dt-segbtn { height: 26px; padding: 0 8px; }
+#dt_modal button.dt-segbtn.dt-dflt.dt-on { background: #4a4f59 !important; }
+#dt_modal button.dt-segbtn:disabled { opacity: 0.5; cursor: default; }
+#dt_modal .dt-cnote { color: #b9adf0; }
