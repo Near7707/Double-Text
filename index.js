@@ -3,7 +3,7 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.34';
+const VERSION = '0.1.35';
 const GROUPS_KEY = 'double_text_groups_v1';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
@@ -493,13 +493,72 @@ async function setRoomFlag(mode, key) {
         md[MODULE] = mode === 'talk' ? { on: true, v: 1, mode: 'talk' } : { on: true, v: 1 };
     } else if (md[MODULE]) delete md[MODULE];
     else return;
+    saveRoom(key); // does not hold the buttons: it may wait for SillyTavern's own save
+}
+
+// ---------- the one place Double Text saves the chat ----------
+// SillyTavern's saveMetadata() waits a little and then saves whatever chat is open at that moment, so a chat
+// switch in that gap can write an empty, half-opened chat over the new chat's file. So it is never used here:
+// - SillyTavern's own saveChat() (script.js) builds the file at once (messages + metadata with its integrity
+//   mark). We wait until SillyTavern is not saving, check the chat again and call it in the same step.
+// - Without it nothing is saved here: the flag stays in memory and goes out with SillyTavern's next own save
+//   (after every sent message and every reply).
+// - Ours does not hold SillyTavern's "saving" lock, so a SillyTavern save that starts meanwhile can land first
+//   and be written over by our older copy. When ours is done and the chat moved on, we save once more.
+let roomEpoch = 0;   // goes up every time the chat changes
+let chatEdits = 0;   // goes up when a message is sent, received, edited, swiped or deleted
+let saveApi = null;  // { save, saving }
+const saveApiReady = (async () => {
     try {
-        if (typeof c.saveMetadata === 'function') await c.saveMetadata();
-        else c.saveMetadataDebounced?.();
+        const t = globalThis.__dtST; // the test page
+        if (t && typeof t.saveChat === 'function' && typeof t.isSaving === 'function') { saveApi = { save: t.saveChat, saving: t.isSaving }; return; }
+        const url = new URL('../../../../script.js', import.meta.url).href;
+        // only the copy SillyTavern itself loaded (never a second one)
+        if (![...document.querySelectorAll('script[type="module"][src]')].some(s => s.src === url)) return;
+        const m = await import(url);
+        if (typeof m?.saveChat === 'function' && typeof m.isChatSaving === 'boolean') saveApi = { save: m.saveChat, saving: () => m.isChatSaving };
+    } catch { /* no direct save: SillyTavern's own saves carry the flag */ }
+})();
+let saveApiDone = false;
+saveApiReady.finally(() => { saveApiDone = true; });
+
+function roomReady(c, key) {
+    if (c.groupId || !key || chatKey() !== key) return false;
+    if (!Array.isArray(c.chat) || !c.chat.length) return false;
+    return !!(c.chatMetadata && typeof c.chatMetadata === 'object' && c.chatMetadata.integrity);
+}
+function saveMark(c) {
+    let meta = '';
+    try { meta = JSON.stringify(c.chatMetadata) || ''; } catch { /* ignore */ }
+    const list = c.chat || [];
+    const last = list[list.length - 1];
+    return `${chatEdits}|${list.length}|${last?.send_date ?? ''}|${last?.swipe_id ?? ''}|${meta}`;
+}
+const wait = (ms) => new Promise(r => setTimeout(r, ms));
+let saveFlight = null; // our save still on its way (one at a time)
+async function saveRoom(key, again = 0) {
+    const ep = roomEpoch;
+    if (!saveApiDone) await saveApiReady;
+    if (!saveApi) return false; // goes out with SillyTavern's next own save
+    while (saveFlight) await saveFlight;
+    for (let k = 0; k < 250 && saveApi.saving(); k++) await wait(20); // SillyTavern is saving: wait (up to 5 s)
+    const c = ctx();
+    if (saveFlight || saveApi.saving() || ep !== roomEpoch || !roomReady(c, key)) return false;
+    const before = saveMark(c);
+    let done;
+    try {
+        done = saveApi.save(); // the file is made right here, from the chat just checked
     } catch (e) {
-        console.error('[Double Text] metadata save', e);
+        console.error('[Double Text] chat save', e);
         toast('warning', 'saveFailed');
+        return false;
     }
+    const f = Promise.resolve(done).then(() => true, (e) => { console.error('[Double Text] chat save', e); toast('warning', 'saveFailed'); return false; });
+    const mine = f.finally(() => { if (saveFlight === mine) saveFlight = null; });
+    saveFlight = mine;
+    const ok = await f;
+    if (ok && again < 3 && ep === roomEpoch && chatKey() === key && saveMark(ctx()) !== before) saveRoom(key, again + 1);
+    return ok;
 }
 
 async function turnOn({ fromRoom = false, mode = 'text' } = {}) {
@@ -2729,6 +2788,7 @@ function renderAll() {
 
 // ---------- chat changes ----------
 async function onChatChanged() {
+    roomEpoch += 1;
     clearTimer();
     clearFirst();
     // A text-first reply still being made belongs to the chat that was open: stop it.
@@ -2793,6 +2853,9 @@ async function init() {
     on(ev.CHARACTER_MESSAGE_RENDERED, onCharacterRendered);
     on(ev.USER_MESSAGE_RENDERED, () => { queueScan(); refreshUnread(); renderBar(); syncFirst(); });
     on(ev.CHAT_CHANGED, onChatChanged);
+    for (const name of [ev.MESSAGE_SENT, ev.MESSAGE_RECEIVED, ev.MESSAGE_SWIPED, ev.MESSAGE_UPDATED, ev.MESSAGE_EDITED, ev.MESSAGE_DELETED]) {
+        on(name, () => { chatEdits++; });
+    }
     on(ev.CHARACTER_DELETED, onCharDeleted);
     on(ev.CHARACTER_RENAMED, onCharRenamed);
     for (const name of [ev.MESSAGE_SWIPED, ev.MESSAGE_UPDATED, ev.MESSAGE_EDITED, ev.MESSAGE_DELETED, ev.MORE_MESSAGES_LOADED]) {
