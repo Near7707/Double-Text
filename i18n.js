@@ -173,6 +173,11 @@ export const STRINGS = {
         firstBtnMin: 'Text-first {n}m',
         firstBtnTipOn: 'On: they text you first after {n} quiet minutes. Tap to turn off.',
         firstBtnTipOff: 'Off. Tap to turn on.',
+        firstAvatarName: 'Text-first avatar',
+        firstAvShow: 'Show',
+        firstAvHide: 'Hide',
+        firstAvatarShow: 'Show (starts with avatar and name)',
+        firstAvatarHide: 'Hide (joins the bubbles above)',
         extTitle: 'Double Text',
     },
     ko: {
@@ -349,5 +354,10 @@ export const STRINGS = {
         firstBtnMin: '선톡 {n}분',
         firstBtnTipOn: '켜짐: {n}분 조용하면 먼저 문자해요. 누르면 꺼져요.',
         firstBtnTipOff: '꺼짐. 누르면 켜져요.',
+        firstAvatarName: '선톡 프사·이름',
+        firstAvShow: '보이기',
+        firstAvHide: '숨기기',
+        firstAvatarShow: '보이기 (프사·이름부터 새로)',
+        firstAvatarHide: '숨기기 (위 말풍선에 이어 붙임)',
     },
 };

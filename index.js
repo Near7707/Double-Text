@@ -3,7 +3,7 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.23';
+const VERSION = '0.1.24';
 const GROUPS_KEY = 'double_text_groups_v1';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
@@ -66,6 +66,7 @@ const DEFAULTS = {
     firstMin: 5,
     firstMax: 1, // text-first at most this many times in a row without an answer (1–3)
     firstPace: 'same', // wait before the 2nd and 3rd: 'slow' (doubles), 'same', 'fast' (halves)
+    firstAvatar: 'show', // a text sent first: 'show' its avatar and name again, or 'hide' (joins the bubbles above)
     firstTag: false,
     clock: 'real',
     showMyAvatar: true,
@@ -140,6 +141,7 @@ function settings() {
     s.firstMin = firstMinutes(s.firstMin);
     s.firstMax = Math.min(FIRST_COUNT_MAX, Math.max(1, Math.round(Number(s.firstMax)) || 1));
     if (!['slow', 'same', 'fast'].includes(s.firstPace)) s.firstPace = 'same';
+    if (!['show', 'hide'].includes(s.firstAvatar)) s.firstAvatar = 'show';
     // v1 -> v2: preset switching became optional; an unfinished choice falls back to "no change".
     if ((s.v ?? 1) < 2 && s.switchKind === 'preset' && !s.preset) s.switchKind = 'none';
     // v2 -> v3: instructions no longer assume texting (that is now the "Situation" setting).
@@ -1345,8 +1347,9 @@ function refreshRuns() {
         const id = Number(el.getAttribute('mesid'));
         const fresh = msgFirst(chat[id]) || (!!state.firstGen && !state.firstGen.swipe && id > state.firstGen.keep);
         el.classList.toggle('dt-fresh', fresh);
-        // A new day or a new part starts a new run (avatar and name again).
-        el.classList.toggle('dt-cont', key === prev && !fresh && !el.classList.contains('dt-newday') && !el.classList.contains('dt-sms-first'));
+        // A new day or a new part starts a new run (avatar and name again); a text sent first too, unless set to join.
+        const join = !fresh || settings().firstAvatar === 'hide';
+        el.classList.toggle('dt-cont', key === prev && join && !el.classList.contains('dt-newday') && !el.classList.contains('dt-sms-first'));
         prev = key;
     });
     queueHangFix();
@@ -2045,7 +2048,7 @@ function setSetting(key, val) {
     if (key === 'style') { applyPrompt(); scanChat(true); }
     if (key === 'askNoInfo' || key === 'textAlert') applyPrompt();
     if (['scheme', 'showMyAvatar', 'plainBg', 'hideThinking', 'swipeShow', 'avatarSpot', 'tail'].includes(key)) { applyLook(); scanChat(true); }
-    if (key === 'clock' || key === 'panels' || key === 'firstTag') scanChat(true);
+    if (key === 'clock' || key === 'panels' || key === 'firstTag' || key === 'firstAvatar') scanChat(true);
     if (['firstText', 'firstMin', 'firstMax', 'firstPace'].includes(key)) syncFirst(true);
     if (key === 'replyMode' && val === 'manual') clearTimer();
     if (key === 'toggleSpot') ensureToggle();
@@ -2057,6 +2060,7 @@ async function editPrompt() {
     const key = s.style === 'action' ? 'action' : 'talk';
     try {
         const res = await c.callGenericPopup(t(key === 'action' ? 'promptActionName' : 'promptTalkName'), c.POPUP_TYPE.INPUT, s.prompts[key], { rows: 8, wide: true });
+        setTimeout(sizeModal, 700); // the popup's keyboard may have moved the page
         if (typeof res === 'string') {
             s.prompts[key] = res.trim() ? res : DEFAULT_PROMPTS[key];
             save();
@@ -2140,8 +2144,9 @@ function buildModalBody() {
         firstNum));
     const firstCount = line(t('firstMaxName'), null, seg('firstMax', [[1, t('timesUnit', { n: 1 })], [2, t('timesUnit', { n: 2 })], [3, t('timesUnit', { n: 3 })]]));
     const firstPace = line(t('firstPaceName'), null, seg('firstPace', [['slow', t('firstPaceSlow')], ['same', t('firstPaceSame')], ['fast', t('firstPaceFast')]]));
+    const firstAv = line(t('firstAvatarName'), null, seg('firstAvatar', [['show', t('firstAvShow')], ['hide', t('firstAvHide')]]));
     const firstTagLine = line(t('firstTagName'), t('firstTagNote'), onOff('firstTag'));
-    if (!s.firstText) [firstWait, firstCount, firstPace, firstTagLine].forEach(el => el.classList.add('dt-dim'));
+    if (!s.firstText) [firstWait, firstCount, firstPace, firstAv, firstTagLine].forEach(el => el.classList.add('dt-dim'));
     else if (s.firstMax < 2) firstPace.classList.add('dt-dim');
 
     return [
@@ -2156,6 +2161,7 @@ function buildModalBody() {
             firstWait,
             firstCount,
             firstPace,
+            firstAv,
             firstTagLine,
             h('div', { class: 'dt-sec dt-sec-row' },
                 h('button', { class: 'dt-btn dt-wide', type: 'button', onclick: editPrompt }, t('editPrompt')),
@@ -2198,7 +2204,7 @@ function openModal() {
 // ---------- phone keyboard in the quick settings window ----------
 // Same way as the other extensions: remember the height before the keyboard, keep the window as it is while a
 // field has focus, add room at the bottom of the inside on the tap (before the keyboard), and scroll only down.
-const kb = { lock: false, fullH: 0, top: 0, press: null, padTimer: null, leaveTimer: null };
+const kb = { lock: false, fullH: 0, top: 0, press: null, padTimer: null, leaveTimer: null, settleTimer: null };
 const isTouch = () => { try { return matchMedia('(pointer: coarse)').matches; } catch { return false; } };
 const isField = (el) => !!el && (el.tagName === 'TEXTAREA' || el.tagName === 'SELECT'
     || (el.tagName === 'INPUT' && !['checkbox', 'radio', 'range', 'button', 'submit'].includes(el.type)));
@@ -2269,6 +2275,13 @@ function keepFieldInView(field) {
     const bottom = field.getBoundingClientRect().bottom - card.getBoundingClientRect().top;
     const limit = vv.height - kb.top - 56;
     if (bottom > limit) body.scrollTop += Math.ceil(bottom - limit);
+}
+// The phone reports old sizes for a moment after a keyboard closes (also one opened by SillyTavern's own popup),
+// so the window is fitted again once things have settled.
+function onViewportResize() {
+    sizeModal();
+    clearTimeout(kb.settleTimer);
+    kb.settleTimer = setTimeout(sizeModal, 700);
 }
 function sizeModal() {
     const overlay = document.getElementById('dt_modal');
@@ -2367,6 +2380,7 @@ function buildPanel() {
         row(t('firstMinName'), firstMin),
         row(t('firstMaxName'), select('firstMax', [[1, t('timesUnit', { n: 1 })], [2, t('timesUnit', { n: 2 })], [3, t('timesUnit', { n: 3 })]])),
         row(t('firstPaceName'), select('firstPace', [['slow', t('firstPaceSlowLong')], ['same', t('firstPaceSame')], ['fast', t('firstPaceFastLong')]])),
+        row(t('firstAvatarName'), select('firstAvatar', [['show', t('firstAvatarShow')], ['hide', t('firstAvatarHide')]])),
         boolBox('firstTag', t('firstTagName')),
         h('small', { class: 'dt-pdesc', text: t('firstDesc') }),
         row(t('paceName'), select('pace', [['slow', t('paceSlow')], ['normal', t('paceNormal')], ['fast', t('paceFast')]])),
@@ -2498,8 +2512,8 @@ async function init() {
     textarea()?.addEventListener('keydown', onKeyDown, true);
     textarea()?.addEventListener('input', () => { if (state.firstTimer) syncFirst(true); }); // typing restarts the text-first wait
     watchGenerating();
-    window.visualViewport?.addEventListener('resize', sizeModal);
-    window.addEventListener('resize', sizeModal);
+    window.visualViewport?.addEventListener('resize', onViewportResize);
+    window.addEventListener('resize', onViewportResize);
     window.visualViewport?.addEventListener('resize', queueStick);
     window.addEventListener('resize', queueStick);
     document.addEventListener('visibilitychange', onVisibility);

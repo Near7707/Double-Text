@@ -58,7 +58,7 @@ https://github.com/Near7707/Double-Text
 | Wait time | 3–30 seconds, default 8. Shorter means more AI calls. |
 | Bubble pace | Slow / Normal / Fast |
 | Ask the AI to skip info blocks | Off by default. Adds one line to the AI instruction. |
-| 📱 Text-first | Off by default (also on the bar button while texting). Quiet for: 3 / 5 / 10 / 30 minutes or type any number from 1 to 180. Up to: 1 / 2 / 3 times in a row (default 1). Next ones: calmer (wait doubles) / same / pushier (wait halves, at least 1 minute). "Texted first" label above that reply: off by default. |
+| 📱 Text-first | Off by default (also on the bar button while texting). Quiet for: 3 / 5 / 10 / 30 minutes or type any number from 1 to 180. Up to: 1 / 2 / 3 times in a row (default 1). Next ones: calmer (wait doubles) / same / pushier (wait halves, at least 1 minute). Text-first avatar: show (starts with avatar and name, default) / hide (joins the bubbles above; the message before keeps its time). "Texted first" label above that reply: off by default. |
 | When turned on, switch to (optional) | No change (default) / Preset / Connection profile |
 | AI instruction | A short instruction added near the end of the prompt while short chat or texting is on. You can edit it. |
 | Language | Auto (follows SillyTavern) / English / 한국어 |
@@ -155,7 +155,7 @@ https://github.com/Near7707/Double-Text
 - 프리셋 전환을 쓰면 문자를 켤 때(또는 문자가 켜진 방에 들어갈 때) 바꾸고, 끄거나 나올 때 되돌려요.
 - 문자 중에 프리셋을 직접 바꿨다면, 끌 때 그 선택을 그대로 둬요.
 - 선톡 받기는 실리태번 화면이 열려 있을 때만 보낼 수 있어요. 폰을 잠그거나 다른 앱으로 넘어가면(PC는 절전) 그동안은 못 보내고, 시간이 지났다면 보통 돌아왔을 때 와요(밀린 게 여러 개여도 한 번만). 입력칸에 글자를 치면 처음부터 다시 세요. 그룹 채팅, 짧은 대화, 답이나 다른 확장의 생성이 돌고 있을 때, 입력칸에 글자가 남아 있을 때는 오지 않아요. 선톡 한 번은 AI 답 한 번이라 그만큼 비용이 들어요. 선톡을 스와이프·재생성하면 다시 선톡으로 만들어져요.
-- 빠른 설정의 "조용한 시간"은 3·5·10·30분 버튼을 누르거나 옆 칸에 1~180 사이 숫자를 직접 넣어요. "최대 횟수"는 1·2·3번(기본 1번), "다음 선톡"은 느긋하게(두 배씩 길게)·그대로·조급하게(반씩 짧게, 최소 1분)예요. "선톡" 표시를 켜면 선톡 말풍선 위에 작은 글자가 붙어요(기본 꺼짐).
+- 빠른 설정의 "조용한 시간"은 3·5·10·30분 버튼을 누르거나 옆 칸에 1~180 사이 숫자를 직접 넣어요. "최대 횟수"는 1·2·3번(기본 1번), "다음 선톡"은 느긋하게(두 배씩 길게)·그대로·조급하게(반씩 짧게, 최소 1분)예요. "선톡 프사·이름"은 보이기(기본, 프사·이름부터 새로)·숨기기(위 말풍선에 이어 붙임, 앞 메시지 시간은 남음)예요. "선톡" 표시를 켜면 선톡 말풍선 위에 작은 글자가 붙어요(기본 꺼짐).
 - 메시지를 붙잡아 두는 동안에도 실리태번은 "생성 시작" 알림을 보내요. 그 알림에 반응하는 다른 확장은 답 없는 시작을 받을 수 있어요.
 - 메시지 줄 자체에 붙은 테마 장식은 메시지 상자 안에서 숨겨요. 다른 확장이 같은 방식으로 메시지 줄에 그린 것도 상자 안에서는 같이 숨겨질 수 있어요.
 - 답장 중에 기다리는 메시지는 보낼 때까지 이 브라우저에 보관돼요. 채팅방을 나갔다 돌아오면 입력칸으로 돌려놔요.
