@@ -93,6 +93,7 @@ https://github.com/Near7707/Double-Text
 - Theme decorations attached to the message row itself are hidden inside the message box. Anything another extension draws on the row in the same way may be hidden there too.
 - Messages sent while texting are marked in the message's extra data (the text is not changed), so they stay in the box later. Chats from before 0.1.16 only marked replies, so your messages right before a marked reply go into the box with it.
 - Your own message is marked when you send it and saved with the chat's next save (usually when the reply arrives).
+- A chat's mode is saved the same way: with SillyTavern's next save of that chat (when you send a message or a reply arrives). If you switch the mode and then reload or leave without sending anything, the chat keeps its earlier mode. Double Text never writes the chat file itself.
 - 0.1.16 removed the *Situation* setting; 0.1.20 brought the old "keep the scene" way back as 💬 Short chat. Short-chat messages from before 0.1.16 had no mode mark, so they show as texting boxes.
 - Right after you turn short chat or texting off, recent history is short chat lines, so the next one or two RP replies may come out shorter than usual.
 - Messages waiting during a reply are remembered by the chat's name. If you rename the chat before they are sent, they are not put back in the input box.
