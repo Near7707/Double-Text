@@ -3,7 +3,7 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.30';
+const VERSION = '0.1.31';
 const GROUPS_KEY = 'double_text_groups_v1';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
@@ -55,7 +55,7 @@ const CROSSED_LINE = '[{{user}}\'s first {n} message(s) after {{char}}\'s last r
 
 // Reply length. Presets often set word counts for roleplay prose; those do not fit text messages.
 const LENGTH_FREE_LINE = '[Word counts or length targets given elsewhere for roleplay prose do not apply to these messages.]';
-const LENGTH_SHORT_LINE = '[Keep it short, like real messaging: usually 1 to 3 short messages. Send more only when {{char}} really has more to say.]';
+const LENGTH_SHORT_LINE = '[Keep it short, like real messaging. Often one message is enough; two or three when there is more to say. Let the number vary naturally from reply to reply.]';
 
 const NO_INFO_LINE = '[Do not add status blocks, info panels, or any other extra sections. Only the text messages.]';
 
