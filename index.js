@@ -3,7 +3,7 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.28';
+const VERSION = '0.1.29';
 const GROUPS_KEY = 'double_text_groups_v1';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
@@ -49,6 +49,9 @@ const FIRST_COUNT_MAX = 3;
 const FIRST_MIN = 1;
 const FIRST_MAX = 180;
 const FIRST_RETRY_MS = 15000;
+
+// Messages lined up during a reply cross it: they were written before the reply was read (judgement only, no sample lines).
+const CROSSED_LINE = '[{{user}}\'s first {n} message(s) after {{char}}\'s last reply were typed while that reply was still coming in, before {{user}} had read it. They may answer something said earlier, not {{char}}\'s last messages. {{char}} takes this into account in their own way, only where it matters.]';
 
 const NO_INFO_LINE = '[Do not add status blocks, info panels, or any other extra sections. Only the text messages.]';
 
@@ -124,6 +127,8 @@ const state = {
     firstTick: null,
     firstHold: null, // text-first: a try made no reply here (chat|length|swipe), so wait for the user
     firstGen: null, // {mins, nr, n, pace, swipe, keep} while a text-first reply is being made
+    crossed: new WeakSet(), // my messages sent from the line-up after a reply (page memory only)
+    crossN: 0, // how many of them open the messages this reply answers
 };
 
 const ctx = () => globalThis.SillyTavern.getContext();
@@ -243,6 +248,7 @@ function applyPrompt() {
     if (text && s.askNoInfo) text += `\n${NO_INFO_LINE}`;
     if (text && state.shortHint) text += `\n${SHORT_HINT}`;
     if (text && state.allowSkip) text += `\n${NO_REPLY_LINE}`;
+    if (text && state.crossN > 0) text += `\n${CROSSED_LINE.replace('{n}', String(state.crossN))}`;
     if (text && state.firstGen) {
         const g = state.firstGen;
         text += `\n${FIRST_LINE.replace('{mins}', String(g.mins))}`;
@@ -743,10 +749,11 @@ function onGenerationStarted(type, _opts, dryRun) {
     // Roll the short-reply hint for each real reply; other generations go without it.
     const reply = !type || ['normal', 'swipe', 'regenerate'].includes(type);
     const hint = reply && state.on && Math.random() < SHORT_HINT_RATE;
+    const cross = reply && state.on ? crossedCount(type) : 0;
     // The no-reply line belongs to Double Text's own reply only (set in requestReply).
     const skipOff = state.allowSkip && !state.ownGen;
     if (skipOff) state.allowSkip = false;
-    if (hint !== state.shortHint || skipOff) { state.shortHint = hint; applyPrompt(); }
+    if (hint !== state.shortHint || cross !== state.crossN || skipOff) { state.shortHint = hint; state.crossN = cross; applyPrompt(); }
     if (type === 'quiet') return;
     state.sentFlag = false;
     if (type !== 'impersonate') {
@@ -770,9 +777,32 @@ function onGenerationStarted(type, _opts, dryRun) {
         clearFirst();
     }
 }
+// My messages this reply answers (after the last reply; a swipe or regenerate skips the reply being redone):
+// how many of the first ones came from the line-up.
+function crossedCount(type) {
+    const chat = ctx().chat || [];
+    let end = chat.length;
+    if ((type === 'swipe' || type === 'regenerate') && end && !chat[end - 1]?.is_user) end--;
+    const mine = [];
+    for (let i = end - 1; i >= 0; i--) {
+        const m = chat[i];
+        if (!m) break;
+        if (m.is_system) continue;
+        if (!m.is_user) break;
+        mine.unshift(m);
+    }
+    let n = 0;
+    while (n < mine.length && state.crossed.has(mine[n])) n++;
+    return n;
+}
 function onMessageSent(id) {
     state.sentFlag = true;
     state.firstHold = null;
+    // Sent from the line-up: written while the reply was still coming in.
+    if (state.flushing) {
+        const sent = ctx().chat?.[Number(id)];
+        if (sent && typeof sent === 'object') state.crossed.add(sent);
+    }
     // My own texts belong to the texting part too (display only; saved with the chat's next save).
     if (!state.on) return;
     const msg = ctx().chat?.[Number(id)];

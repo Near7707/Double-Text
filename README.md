@@ -13,7 +13,7 @@ Messenger-style chat for SillyTavern. In the middle of your story, text the char
 - **Send in a row**: send messages as usual. The AI waits instead of replying to each one.
 - **One reply, many bubbles**: when you go quiet for a few seconds (or tap **Reply now**), the AI is called once. Its reply is split by blank lines into bubbles that arrive one by one with a typing indicator. Tap the chat to show them all at once.
 - **Read receipts** (📱 only): your bubbles show a small "1" until the AI starts replying.
-- **Messages during a reply**: while the AI is replying, press the extra send button (or Enter on PC). The message waits as a dashed bubble and is sent when the reply is done.
+- **Messages during a reply**: while the AI is replying, press the extra send button (or Enter on PC). The message waits as a dashed bubble and is sent when the reply is done. The next reply is told these messages crossed it (written before it was read).
 - **Tidy view**: your avatar and name show on the right (can be turned off), a run of messages shows the avatar and name once, and info blocks (status panels, small-text boxes) fold into one "📋 Info" line (or hide behind a small mark by the time, a setting). Windows that other extensions draw inside a message (ones you can tap) and panels the AI draws with HTML (a phone screen, a poster, buttons, pictures) show as they are, outside the bubbles (a setting can fold panels instead). Tap a bubble to show that message's buttons, extension icons and thinking box.
 - **Optional messenger preset**: you don't need a special preset. If you have one, messenger mode can switch to it (or to a connection profile) and switch back when turned off.
 - **Texting in the story** (📱 only): the AI is told you are texting each other with whatever fits the story's world. A line marks a new day inside the box, and a banner shows when a reply arrives while you are not looking at the chat (swipe it up to close). Now and then, when the story gives a reason, the character may leave your messages read but unanswered, or not read at all; send again and they reply. This only happens on replies that come by themselves, never when you press *Get reply*.
@@ -115,7 +115,7 @@ See [LICENSE](LICENSE).
 - **연달아 보내기**: 평소처럼 보내면 돼요. AI는 메시지마다 답하지 않고 기다려요.
 - **한 번 생성, 여러 말풍선**: 몇 초 동안 조용하면(또는 **지금 답 받기**를 누르면) AI를 한 번만 불러요. 답은 빈 줄 기준으로 나뉘어 "입력 중" 표시와 함께 하나씩 도착해요. 채팅을 누르면 한꺼번에 보여요.
 - **읽음 "1"**(📱만): AI가 답을 쓰기 시작할 때까지 내 말풍선에 작은 "1"이 붙어요.
-- **답장 중에 보내기**: AI가 답하는 동안에는 추가로 생기는 보내기 버튼(PC는 Enter)으로 보내요. 점선 말풍선으로 기다렸다가 답이 끝나면 보내져요.
+- **답장 중에 보내기**: AI가 답하는 동안에는 추가로 생기는 보내기 버튼(PC는 Enter)으로 보내요. 점선 말풍선으로 기다렸다가 답이 끝나면 보내져요. 다음 답에는 이 메시지들이 답을 읽기 전에 쓴 것(엇갈린 메시지)이라고 알려 줘요.
 - **깔끔한 화면**: 내 프사와 이름은 오른쪽에 보여요(끌 수 있어요). 연달아 온 메시지는 프사와 이름을 한 번만 보여 줘요. 인포블럭(상태창, 작은 글씨 상자)은 "📋 정보" 한 줄로 접혀요(설정에서 시간 옆 작은 표시로 숨기거나 펼쳐 둘 수도 있어요). 다른 확장이 메시지 안에 그린 누르는 창과 AI가 HTML로 그린 패널(폰 화면, 포스터, 버튼, 그림)은 말풍선 밖에 그대로 보여요(설정에서 패널을 접을 수도 있어요). 말풍선을 누르면 그 메시지의 버튼, 확장 아이콘, 생각 칸이 나와요(생각 칸 숨기기는 끌 수 있어요). 스와이프 화살표는 정리(기본, 답이 하나면 "1/1" 숨김)·접기(말풍선을 누르면 나옴)·그대로 중에 고를 수 있어요.
 - **메신저 프리셋은 선택**: 따로 만들 필요 없어요. 있으면 켤 때 그 프리셋(또는 연결 프로필)으로 바꾸고, 끌 때 원래대로 돌려놔요.
 - **상대 답장**: 💬 말만 / 🎭 말 + 짧은 행동. 행동은 그 사람 말풍선 쪽에 회색 글씨로 보여요.
