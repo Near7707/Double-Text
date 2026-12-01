@@ -3,7 +3,7 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.27';
+const VERSION = '0.1.28';
 const GROUPS_KEY = 'double_text_groups_v1';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
@@ -607,7 +607,7 @@ async function fireFirst() {
     // The reply it follows stays shown while the new one is written (not hidden as the one being made).
     const keep = c.chat.length - 1;
     // last: checked again right before the request (the room or the chat may change while SillyTavern gets ready).
-    state.firstGen = { mins: firstWaitMins(n), nr: noReplyKind(last), n, pace: settings().firstPace, swipe: false, chat, target, keep, last, typed: '', cancel: false };
+    state.firstGen = { mins: firstWaitMins(n), nr: noReplyKind(last), n, pace: settings().firstPace, swipe: false, chat, target, keep, last, typed: '', cleared: false, restored: false, cancel: false };
     const gen = state.firstGen;
     document.querySelector(`#chat .mes[mesid="${keep}"]`)?.classList.add('dt-keep');
     state.ownGen = true;
@@ -620,6 +620,8 @@ async function fireFirst() {
     } finally {
         // No new reply in the same room (and not our own cancel): hold here instead of trying again and again.
         if (!gen.cancel && chatKey() === chat && lastMessage() === last) state.firstHold = firstHoldKey();
+        // Another extension may have stopped it before our interceptor: the words SillyTavern took still come back.
+        putTypedBack(gen);
         state.firstGen = null;
         state.ownGen = false;
         document.querySelectorAll('#chat .mes.dt-keep').forEach(el => el.classList.remove('dt-keep'));
@@ -628,6 +630,18 @@ async function fireFirst() {
         refreshRuns();
         syncFirst();
     }
+}
+
+// Words typed while a text-first got ready, which SillyTavern then took from the box (not a /command: that already ran).
+function putTypedBack(g) {
+    if (!g || g.restored || !g.cleared) return;
+    const t = g.typed;
+    if (!t.trim() || t.trim().startsWith('/')) return;
+    g.restored = true;
+    const ta = textarea();
+    if (!ta) return;
+    ta.value = ta.value.trim() ? `${t}\n${ta.value}` : t;
+    inputEvent(ta);
 }
 
 function stashDraft() {
@@ -677,20 +691,25 @@ async function requestReply(manual = false) {
 globalThis.doubleTextInterceptor = async function (_chat, _contextSize, abort, type) {
     try {
         if (type === 'quiet') return;
+        const g = state.firstGen;
+        const plain = type === undefined || type === null || type === '' || type === 'normal';
+        // A text-first is still alive but the room changed: stop it even if another generation used up ownGen first.
+        if (g && !g.swipe && plain && chatKey() !== g.chat) {
+            g.cancel = true;
+            state.ownGen = false;
+            abort(true);
+            putTypedBack(g);
+            return;
+        }
         if (state.ownGen) {
             state.ownGen = false;
-            const g = state.firstGen;
             if (g && !g.swipe) {
-                // A text-first: stop it if the room or the chat changed while SillyTavern got ready,
+                // A text-first: stop it if the chat changed while SillyTavern got ready,
                 // or if something was typed meanwhile (SillyTavern has just cleared the box; put the words back).
-                const moved = chatKey() !== g.chat || lastMessage() !== g.last;
-                if (moved || g.typed.trim()) {
+                if (lastMessage() !== g.last || g.typed.trim()) {
                     g.cancel = true;
                     abort(true);
-                    if (!moved && g.typed.trim()) {
-                        const ta = textarea();
-                        if (ta && !ta.value.trim()) { ta.value = g.typed; inputEvent(ta); }
-                    }
+                    putTypedBack(g);
                     return;
                 }
             }
@@ -770,16 +789,7 @@ function onMessageReceived(id, type) {
     if (state.firstGen?.swipe) { state.firstGen = null; applyPrompt(); }
     if (state.lastGen.messenger) {
         markMsg(msg, state.lastGen.mode, state.lastGen.first);
-        // Several replies from one request: SillyTavern copied the extras to the other swipes before this event,
-        // so give those swipes our mark too (only ours, only the swipes this request made).
-        if (Array.isArray(msg.swipe_info)) {
-            for (let i = state.lastGen.swipeBase || 0; i < msg.swipe_info.length; i++) {
-                const info = msg.swipe_info[i];
-                if (!info || typeof info !== 'object') continue;
-                if (!info.extra || typeof info.extra !== 'object') info.extra = {};
-                info.extra[MODULE] = { ...msg.extra[MODULE] };
-            }
-        }
+        markSwipes(msg, state.lastGen.swipeBase, msg.extra[MODULE]);
         if (state.on) {
             state.reveal = { id: Number(id), chat: chatKey(), shown: 1, count: 0 };
             scanChat();
@@ -787,8 +797,26 @@ function onMessageReceived(id, type) {
             if (el) decorate(el, true);
             if (type !== 'swipe' && type !== 'regenerate' && !noReplyKind(msg)) noteReply(id);
         }
-    } else if (msg.extra && msg.extra[MODULE]) {
-        delete msg.extra[MODULE];
+    } else {
+        if (msg.extra && msg.extra[MODULE]) delete msg.extra[MODULE];
+        // An old mark SillyTavern copied into the swipes this request made goes too (older swipes keep theirs).
+        markSwipes(msg, state.lastGen.swipeBase, null);
+    }
+}
+// Several replies from one request: SillyTavern copied the extras to those swipes before MESSAGE_RECEIVED,
+// so they get the same mark (or lose a stale one). Only ours, only the swipes this request made.
+function markSwipes(msg, from, mark) {
+    if (!Array.isArray(msg.swipe_info)) return;
+    const end = Math.min(msg.swipe_info.length, Array.isArray(msg.swipes) ? msg.swipes.length : msg.swipe_info.length);
+    for (let i = from || 0; i < end; i++) {
+        const info = msg.swipe_info[i];
+        if (!info || typeof info !== 'object') continue;
+        if (mark) {
+            if (!info.extra || typeof info.extra !== 'object') info.extra = {};
+            info.extra[MODULE] = { ...mark };
+        } else if (info.extra && typeof info.extra === 'object' && info.extra[MODULE]) {
+            delete info.extra[MODULE];
+        }
     }
 }
 function onCharacterRendered(id) {
@@ -2584,8 +2612,14 @@ async function init() {
     textarea()?.addEventListener('keydown', onKeyDown, true);
     textarea()?.addEventListener('input', (e) => {
         if (state.firstTimer) syncFirst(true); // typing restarts the text-first wait
-        // Typed while a text-first gets ready: keep it (SillyTavern clears the box before the request). Its own clear is not trusted input.
-        if (e.isTrusted && state.firstGen && !state.firstGen.swipe) state.firstGen.typed = textarea()?.value || '';
+        // Typed while a text-first gets ready: keep it (SillyTavern takes and clears the box before the request).
+        // Its own clear is not trusted input; after it, new typing stays in the box and is not ours to put back.
+        const g = state.firstGen;
+        if (g && !g.swipe && !g.cleared) {
+            const v = textarea()?.value || '';
+            if (e.isTrusted) g.typed = v;
+            else if (!v && g.typed.trim()) g.cleared = true;
+        }
     });
     watchGenerating();
     window.visualViewport?.addEventListener('resize', onViewportResize);
