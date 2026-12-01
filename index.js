@@ -3,7 +3,7 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.25';
+const VERSION = '0.1.26';
 const GROUPS_KEY = 'double_text_groups_v1';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
@@ -2219,7 +2219,10 @@ function openModal() {
     kb.lock = false;
     document.body.append(overlay);
     sizeModal();
+    // Open where it was left (this page only; a reload starts at the top). Clamped if groups were folded since.
+    if (modalScroll) body.scrollTop = Math.min(modalScroll, Math.max(0, body.scrollHeight - body.clientHeight));
 }
+let modalScroll = 0;
 // ---------- phone keyboard in the quick settings window ----------
 // Same way as the other extensions: remember the height before the keyboard, keep the window as it is while a
 // field has focus, add room at the bottom of the inside on the tap (before the keyboard), and scroll only down.
@@ -2314,7 +2317,14 @@ function sizeModal() {
     overlay.querySelector('.dt-card')?.style.setProperty('max-height', `${Math.max(240, hgt - 32)}px`, 'important');
 }
 function closeModal() {
-    document.getElementById('dt_modal')?.remove();
+    const overlay = document.getElementById('dt_modal');
+    if (overlay) {
+        const body = overlay.querySelector('.dt-body');
+        // Leave out the keyboard room so it does not count as a place to come back to.
+        const pad = body?.querySelector(':scope > .dt-kbpad');
+        modalScroll = body ? Math.min(body.scrollTop, Math.max(0, body.scrollHeight - (pad?.offsetHeight || 0) - body.clientHeight)) : 0;
+        overlay.remove();
+    }
     clearTimeout(kb.leaveTimer);
     clearTimeout(kb.padTimer);
     kb.lock = false;
