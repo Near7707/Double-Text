@@ -18,6 +18,7 @@ Messenger-style chat for SillyTavern. In the middle of your story, text the char
 - **Optional messenger preset**: you don't need a special preset. If you have one, messenger mode can switch to it (or to a connection profile) and switch back when turned off.
 - **Texting in the story** (📱 only): the AI is told you are texting each other with whatever fits the story's world. A line marks a new day inside the box, and a banner shows when a reply arrives while you are not looking at the chat (swipe it up to close). Now and then, when the story gives a reason, the character may leave your messages read but unanswered, or not read at all; send again and they reply. This only happens on replies that come by themselves, never when you press *Get reply*.
 - **Their replies**: 💬 Talk only, or 🎭 Talk + short actions. Actions show in gray on the side of whoever did them.
+- **Reply length**: Short (usually 1–3 messages, default) / Fit the moment / Follow the preset. The first two tell the AI that word counts your preset sets for roleplay do not apply to texts.
 - **Text-first (off by default, 📱 only)**: if you send nothing for a while after their reply (1–180 minutes, default 5), the character texts you first. By default once until you reply; you can allow up to 3 in a row, with each later wait longer, the same, or shorter (the AI is told). If they had left you on read, they know it. A small **Text-first** button in the bar above the input turns it on or off and shows the minutes left. Works only while the page is open.
 
 Bubbles are display only. The saved chat text is never changed, so turning the extension off or removing it leaves your chat as it was.
@@ -44,6 +45,7 @@ https://github.com/Near7707/Double-Text
 | This chat's mode | Off / 💬 Short chat / 📱 Texting. Saved per chat. |
 | "A text came" note | Off by default. Only while both modes are off. |
 | Their replies | Talk only / Talk + short actions |
+| Reply length | Short / Fit the moment / Follow the preset |
 | Date & time | Real time (default): when each message was sent. From info blocks: the story's date and time read from the reply's info block (for example "Date: 2031-05-02", "Time: 09:30"). If none is found, nothing is shown. |
 | Message box colors | Auto / Light / Dark |
 | Avatar | Above bubbles (default): avatar and name on one line, bubbles below with more room. Beside bubbles: the avatar next to the run of bubbles. |
@@ -119,6 +121,7 @@ See [LICENSE](LICENSE).
 - **깔끔한 화면**: 내 프사와 이름은 오른쪽에 보여요(끌 수 있어요). 연달아 온 메시지는 프사와 이름을 한 번만 보여 줘요. 인포블럭(상태창, 작은 글씨 상자)은 "📋 정보" 한 줄로 접혀요(설정에서 시간 옆 작은 표시로 숨기거나 펼쳐 둘 수도 있어요). 다른 확장이 메시지 안에 그린 누르는 창과 AI가 HTML로 그린 패널(폰 화면, 포스터, 버튼, 그림)은 말풍선 밖에 그대로 보여요(설정에서 패널을 접을 수도 있어요). 말풍선을 누르면 그 메시지의 버튼, 확장 아이콘, 생각 칸이 나와요(생각 칸 숨기기는 끌 수 있어요). 스와이프 화살표는 정리(기본, 답이 하나면 "1/1" 숨김)·접기(말풍선을 누르면 나옴)·그대로 중에 고를 수 있어요.
 - **메신저 프리셋은 선택**: 따로 만들 필요 없어요. 있으면 켤 때 그 프리셋(또는 연결 프로필)으로 바꾸고, 끌 때 원래대로 돌려놔요.
 - **상대 답장**: 💬 말만 / 🎭 말 + 짧은 행동. 행동은 그 사람 말풍선 쪽에 회색 글씨로 보여요.
+- **답 길이**: 짧게(보통 1~3개, 기본) / 그 순간에 맞게 / 프리셋 길이 따르기. 앞의 두 개는 프리셋이 RP에 정한 단어 수가 문자에는 적용되지 않는다고 AI에게 알려요.
 - **선톡 받기(기본 꺼짐, 📱만)**: 상대 답 뒤로 한동안 내가 아무것도 안 보내면(1~180분, 기본 5분) 캐릭터가 먼저 문자해요. 기본은 내가 답할 때까지 한 번만이고, 최대 3번까지 늘릴 수 있어요. 두 번째부터는 기다리는 시간을 늘리거나·그대로·줄일 수 있고 AI도 그걸 알아요. 읽씹했던 뒤라면 그 맥락도 이어 가요. 입력칸 위 막대의 **선톡** 버튼으로 바로 켜고 끄고, 남은 분도 볼 수 있어요. 화면이 열려 있을 때만 돼요.
 
 말풍선은 화면에서만 나눠요. 저장된 채팅 글은 고치지 않아서, 확장을 끄거나 지워도 채팅은 그대로예요.

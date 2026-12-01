@@ -3,7 +3,7 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.29';
+const VERSION = '0.1.30';
 const GROUPS_KEY = 'double_text_groups_v1';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
@@ -53,6 +53,10 @@ const FIRST_RETRY_MS = 15000;
 // Messages lined up during a reply cross it: they were written before the reply was read (judgement only, no sample lines).
 const CROSSED_LINE = '[{{user}}\'s first {n} message(s) after {{char}}\'s last reply were typed while that reply was still coming in, before {{user}} had read it. They may answer something said earlier, not {{char}}\'s last messages. {{char}} takes this into account in their own way, only where it matters.]';
 
+// Reply length. Presets often set word counts for roleplay prose; those do not fit text messages.
+const LENGTH_FREE_LINE = '[Word counts or length targets given elsewhere for roleplay prose do not apply to these messages.]';
+const LENGTH_SHORT_LINE = '[Keep it short, like real messaging: usually 1 to 3 short messages. Send more only when {{char}} really has more to say.]';
+
 const NO_INFO_LINE = '[Do not add status blocks, info panels, or any other extra sections. Only the text messages.]';
 
 const DEFAULTS = {
@@ -62,6 +66,7 @@ const DEFAULTS = {
     waitSec: 8,
     pace: 'normal',
     style: 'talk',
+    replyLen: 'short', // short | moment | preset (preset: the preset's own length rules apply)
     switchKind: 'none',
     askNoInfo: false,
     textAlert: false,
@@ -150,6 +155,7 @@ function settings() {
     if (!['slow', 'same', 'fast'].includes(s.firstPace)) s.firstPace = 'same';
     if (!['show', 'hide'].includes(s.firstAvatar)) s.firstAvatar = 'show';
     if (!['fold', 'hide', 'show'].includes(s.infoView)) s.infoView = 'fold';
+    if (!['short', 'moment', 'preset'].includes(s.replyLen)) s.replyLen = 'short';
     // v1 -> v2: preset switching became optional; an unfinished choice falls back to "no change".
     if ((s.v ?? 1) < 2 && s.switchKind === 'preset' && !s.preset) s.switchKind = 'none';
     // v2 -> v3: instructions no longer assume texting (that is now the "Situation" setting).
@@ -245,6 +251,8 @@ function applyPrompt() {
         try { c.setExtensionPrompt(PROMPT_KEY, text, 1, 0, false, 0); } catch (e) { console.error('[Double Text] prompt', e); }
         return;
     }
+    if (text && s.replyLen !== 'preset') text += `\n${LENGTH_FREE_LINE}`;
+    if (text && s.replyLen === 'short') text += `\n${LENGTH_SHORT_LINE}`;
     if (text && s.askNoInfo) text += `\n${NO_INFO_LINE}`;
     if (text && state.shortHint) text += `\n${SHORT_HINT}`;
     if (text && state.allowSkip) text += `\n${NO_REPLY_LINE}`;
@@ -2162,6 +2170,7 @@ function setSetting(key, val) {
     s[key] = val;
     save();
     if (key === 'style') { applyPrompt(); scanChat(true); }
+    if (key === 'replyLen') applyPrompt();
     if (key === 'askNoInfo' || key === 'textAlert') applyPrompt();
     if (['scheme', 'showMyAvatar', 'plainBg', 'hideThinking', 'swipeShow', 'avatarSpot', 'tail', 'infoView'].includes(key)) { applyLook(); scanChat(true); }
     if (key === 'clock' || key === 'panels' || key === 'firstTag' || key === 'firstAvatar') scanChat(true);
@@ -2271,6 +2280,7 @@ function buildModalBody() {
         line(t('alertName'), t('alertNote'), alertSw),
         group('talk', t('groupTalk'), true,
             line(t('styleName'), null, seg('style', [['talk', t('styleTalk')], ['action', t('styleActionShort')]])),
+            line(t('lenName'), null, seg('replyLen', [['short', t('lenShortShort')], ['moment', t('lenMomentShort')], ['preset', t('lenPresetShort')]])),
             section(t('timingName'), null, seg('replyMode', [['auto', t('timingAuto')], ['manual', t('timingManual')]]), waitRow),
             line(t('clockName'), null, seg('clock', [['real', t('clockReal')], ['story', t('clockStoryShort')]])),
             line(t('askNoInfoShort'), null, seg('askNoInfo', [[false, t('off')], [true, t('on')]])),
@@ -2497,6 +2507,8 @@ function buildPanel() {
         head('groupTalk'),
         row(t('styleName'), select('style', [['talk', t('styleTalk')], ['action', t('styleAction')]])),
         h('small', { class: 'dt-pdesc', text: t('styleDesc') }),
+        row(t('lenName'), select('replyLen', [['short', t('lenShort')], ['moment', t('lenMoment')], ['preset', t('lenPreset')]])),
+        h('small', { class: 'dt-pdesc', text: t('lenDesc') }),
         row(t('timingName'), select('replyMode', [['auto', t('timingAuto')], ['manual', t('timingManual')]])),
         row(`${t('waitName')} (${t('secUnit', { n: '' }).trim() || 's'})`, wait),
         h('small', { class: 'dt-pdesc', text: t('waitDesc') }),
