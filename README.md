@@ -18,7 +18,7 @@ Messenger-style chat for SillyTavern. In the middle of your story, text the char
 - **Optional messenger preset**: you don't need a special preset. If you have one, messenger mode can switch to it (or to a connection profile) and switch back when turned off.
 - **Texting in the story** (📱 only): the AI is told you are texting each other with whatever fits the story's world. A line marks a new day inside the box, and a banner shows when a reply arrives while you are not looking at the chat (swipe it up to close). Now and then, when the story gives a reason, the character may leave your messages read but unanswered, or not read at all; send again and they reply. This only happens on replies that come by themselves, never when you press *Get reply*.
 - **Their replies**: 💬 Talk only, or 🎭 Talk + short actions. Actions show in gray on the side of whoever did them.
-- **Text-first (off by default, 📱 only)**: if you send nothing for a while after their reply (1–180 minutes, default 5), the character texts you first, once, until you reply. If they had left you on read, they know it. Works only while the page is open.
+- **Text-first (off by default, 📱 only)**: if you send nothing for a while after their reply (1–180 minutes, default 5), the character texts you first. By default once until you reply; you can allow up to 3 in a row, with each later wait longer, the same, or shorter (the AI is told). If they had left you on read, they know it. A small **Text-first** button in the bar above the input turns it on or off and shows the minutes left. Works only while the page is open.
 
 Bubbles are display only. The saved chat text is never changed, so turning the extension off or removing it leaves your chat as it was.
 
@@ -58,7 +58,7 @@ https://github.com/Near7707/Double-Text
 | Wait time | 3–30 seconds, default 8. Shorter means more AI calls. |
 | Bubble pace | Slow / Normal / Fast |
 | Ask the AI to skip info blocks | Off by default. Adds one line to the AI instruction. |
-| 📱 Text-first | Off by default. Quiet for: 3 / 5 / 10 / 30 minutes or type any number from 1 to 180. "Texted first" label above that reply: off by default. |
+| 📱 Text-first | Off by default (also on the bar button while texting). Quiet for: 3 / 5 / 10 / 30 minutes or type any number from 1 to 180. Up to: 1 / 2 / 3 times in a row (default 1). Next ones: calmer (wait doubles) / same / pushier (wait halves, at least 1 minute). "Texted first" label above that reply: off by default. |
 | When turned on, switch to (optional) | No change (default) / Preset / Connection profile |
 | AI instruction | A short instruction added near the end of the prompt while short chat or texting is on. You can edit it. |
 | Language | Auto (follows SillyTavern) / English / 한국어 |
@@ -71,7 +71,7 @@ https://github.com/Near7707/Double-Text
 - Each chat remembers its mode with a small flag in that chat's own data (only this extension's key; your messages are not changed). Renamed and branched chats keep it. Group chats always stay normal.
 - If you use preset switching, turning texting on (or entering a chat where it is on) switches the preset, and turning it off or leaving switches back.
 - If you change the preset yourself while texting is on, turning it off leaves your choice alone.
-- Text-first can only send while SillyTavern is open. If your phone is locked or in another app (or your PC sleeps), it can't send then; it usually comes when you come back, if the time has passed. Typing in the input box starts the wait again. It does not happen in group chats, in short chat, while a reply or another extension's generation is running, or while text sits in the input box. Each text-first message is one AI reply and costs like one. A new swipe or regenerate of it is made as text-first again.
+- Text-first can only send while SillyTavern is open. If your phone is locked or in another app (or your PC sleeps), it can't send then; it usually comes when you come back, if the time has passed (only one, even if more were due). Typing in the input box starts the wait again. It does not happen in group chats, in short chat, while a reply or another extension's generation is running, or while text sits in the input box. Each text-first message is one AI reply and costs like one. A new swipe or regenerate of it is made as text-first again.
 
 ## About cost
 
@@ -118,7 +118,7 @@ See [LICENSE](LICENSE).
 - **깔끔한 화면**: 내 프사와 이름은 오른쪽에 보여요(끌 수 있어요). 연달아 온 메시지는 프사와 이름을 한 번만 보여 줘요. 인포블럭(상태창, 작은 글씨 상자)은 "📋 정보" 한 줄로 접혀요. 다른 확장이 메시지 안에 그린 누르는 창과 AI가 HTML로 그린 패널(폰 화면, 포스터, 버튼, 그림)은 말풍선 밖에 그대로 보여요(설정에서 패널을 접을 수도 있어요). 말풍선을 누르면 그 메시지의 버튼, 확장 아이콘, 생각 칸이 나와요(생각 칸 숨기기는 끌 수 있어요). 스와이프 화살표는 정리(기본, 답이 하나면 "1/1" 숨김)·접기(말풍선을 누르면 나옴)·그대로 중에 고를 수 있어요.
 - **메신저 프리셋은 선택**: 따로 만들 필요 없어요. 있으면 켤 때 그 프리셋(또는 연결 프로필)으로 바꾸고, 끌 때 원래대로 돌려놔요.
 - **상대 답장**: 💬 말만 / 🎭 말 + 짧은 행동. 행동은 그 사람 말풍선 쪽에 회색 글씨로 보여요.
-- **선톡 받기(기본 꺼짐, 📱만)**: 상대 답 뒤로 한동안 내가 아무것도 안 보내면(1~180분, 기본 5분) 캐릭터가 먼저 한 번 문자해요. 내가 답할 때까지 다시 안 해요. 읽씹했던 뒤라면 그 맥락도 이어 가요. 화면이 열려 있을 때만 돼요.
+- **선톡 받기(기본 꺼짐, 📱만)**: 상대 답 뒤로 한동안 내가 아무것도 안 보내면(1~180분, 기본 5분) 캐릭터가 먼저 문자해요. 기본은 내가 답할 때까지 한 번만이고, 최대 3번까지 늘릴 수 있어요. 두 번째부터는 기다리는 시간을 늘리거나·그대로·줄일 수 있고 AI도 그걸 알아요. 읽씹했던 뒤라면 그 맥락도 이어 가요. 입력칸 위 막대의 **선톡** 버튼으로 바로 켜고 끄고, 남은 분도 볼 수 있어요. 화면이 열려 있을 때만 돼요.
 
 말풍선은 화면에서만 나눠요. 저장된 채팅 글은 고치지 않아서, 확장을 끄거나 지워도 채팅은 그대로예요.
 
@@ -154,8 +154,8 @@ https://github.com/Near7707/Double-Text
 - 방마다 기억하는 건 그 채팅방 데이터에 확장 전용 표시 하나를 넣는 방식이에요(대화 내용은 안 건드려요). 이름을 바꾸거나 분기한 방도 이어지고, 그룹 채팅은 항상 꺼져 있어요.
 - 프리셋 전환을 쓰면 문자를 켤 때(또는 문자가 켜진 방에 들어갈 때) 바꾸고, 끄거나 나올 때 되돌려요.
 - 문자 중에 프리셋을 직접 바꿨다면, 끌 때 그 선택을 그대로 둬요.
-- 선톡 받기는 실리태번 화면이 열려 있을 때만 보낼 수 있어요. 폰을 잠그거나 다른 앱으로 넘어가면(PC는 절전) 그동안은 못 보내고, 시간이 지났다면 보통 돌아왔을 때 와요. 입력칸에 글자를 치면 처음부터 다시 세요. 그룹 채팅, 짧은 대화, 답이나 다른 확장의 생성이 돌고 있을 때, 입력칸에 글자가 남아 있을 때는 오지 않아요. 선톡 한 번은 AI 답 한 번이라 그만큼 비용이 들어요. 선톡을 스와이프·재생성하면 다시 선톡으로 만들어져요.
-- 빠른 설정의 "조용한 시간"은 3·5·10·30분 버튼을 누르거나 옆 칸에 1~180 사이 숫자를 직접 넣어요. "선톡" 표시를 켜면 선톡 말풍선 위에 작은 글자가 붙어요(기본 꺼짐).
+- 선톡 받기는 실리태번 화면이 열려 있을 때만 보낼 수 있어요. 폰을 잠그거나 다른 앱으로 넘어가면(PC는 절전) 그동안은 못 보내고, 시간이 지났다면 보통 돌아왔을 때 와요(밀린 게 여러 개여도 한 번만). 입력칸에 글자를 치면 처음부터 다시 세요. 그룹 채팅, 짧은 대화, 답이나 다른 확장의 생성이 돌고 있을 때, 입력칸에 글자가 남아 있을 때는 오지 않아요. 선톡 한 번은 AI 답 한 번이라 그만큼 비용이 들어요. 선톡을 스와이프·재생성하면 다시 선톡으로 만들어져요.
+- 빠른 설정의 "조용한 시간"은 3·5·10·30분 버튼을 누르거나 옆 칸에 1~180 사이 숫자를 직접 넣어요. "최대 횟수"는 1·2·3번(기본 1번), "다음 선톡"은 느긋하게(두 배씩 길게)·그대로·조급하게(반씩 짧게, 최소 1분)예요. "선톡" 표시를 켜면 선톡 말풍선 위에 작은 글자가 붙어요(기본 꺼짐).
 - 메시지를 붙잡아 두는 동안에도 실리태번은 "생성 시작" 알림을 보내요. 그 알림에 반응하는 다른 확장은 답 없는 시작을 받을 수 있어요.
 - 메시지 줄 자체에 붙은 테마 장식은 메시지 상자 안에서 숨겨요. 다른 확장이 같은 방식으로 메시지 줄에 그린 것도 상자 안에서는 같이 숨겨질 수 있어요.
 - 답장 중에 기다리는 메시지는 보낼 때까지 이 브라우저에 보관돼요. 채팅방을 나갔다 돌아오면 입력칸으로 돌려놔요.

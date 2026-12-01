@@ -3,7 +3,7 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.22';
+const VERSION = '0.1.23';
 const GROUPS_KEY = 'double_text_groups_v1';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
@@ -41,6 +41,11 @@ const ALERT_LINE_RE = /^[\s*_~`>]*\[\s*text\s*start\s*\][\s*_~`.]*$/i;
 const FIRST_LINE = '[{{user}} has sent nothing for about {mins} minutes since {{char}}\'s last message. Now {{char}} texts {{user}} first, on their own, in character. Whether to mention the silence, and how, is up to {{char}}.]';
 const FIRST_READ = '[Before that, {{char}} had read {{user}}\'s messages and left them unanswered. This text comes after that, and {{char}} knows it.]';
 const FIRST_UNREAD = '[Before that, {{char}} had not read {{user}}\'s messages yet. Now {{char}} reads them and texts.]';
+// A second or third text-first in a row, still without an answer.
+const FIRST_AGAIN = '[{{char}} already texted {{user}} first {n} time(s) since {{user}}\'s last message, and {{user}} has not answered yet.]';
+const FIRST_FASTER = '[{{char}} is texting again sooner than last time: the texts are coming closer together.]';
+const FIRST_SLOWER = '[{{char}} waited longer this time than last time before texting again.]';
+const FIRST_COUNT_MAX = 3;
 const FIRST_MIN = 1;
 const FIRST_MAX = 180;
 const FIRST_RETRY_MS = 15000;
@@ -59,6 +64,8 @@ const DEFAULTS = {
     textAlert: false,
     firstText: false,
     firstMin: 5,
+    firstMax: 1, // text-first at most this many times in a row without an answer (1–3)
+    firstPace: 'same', // wait before the 2nd and 3rd: 'slow' (doubles), 'same', 'fast' (halves)
     firstTag: false,
     clock: 'real',
     showMyAvatar: true,
@@ -111,7 +118,9 @@ const state = {
     firstTimer: null, // text-first: waiting in this chat for the quiet time to pass
     firstChat: null,
     firstTarget: null,
-    firstGen: null, // {mins, nr, swipe} while a text-first reply is being made
+    firstEnd: 0, // when the current wait ends (for the bar button)
+    firstTick: null,
+    firstGen: null, // {mins, nr, n, pace, swipe, keep} while a text-first reply is being made
 };
 
 const ctx = () => globalThis.SillyTavern.getContext();
@@ -129,6 +138,8 @@ function settings() {
     if (typeof s.prompts.action !== 'string') s.prompts.action = DEFAULT_PROMPTS.action;
     s.waitSec = Math.min(30, Math.max(3, Number(s.waitSec) || 8));
     s.firstMin = firstMinutes(s.firstMin);
+    s.firstMax = Math.min(FIRST_COUNT_MAX, Math.max(1, Math.round(Number(s.firstMax)) || 1));
+    if (!['slow', 'same', 'fast'].includes(s.firstPace)) s.firstPace = 'same';
     // v1 -> v2: preset switching became optional; an unfinished choice falls back to "no change".
     if ((s.v ?? 1) < 2 && s.switchKind === 'preset' && !s.preset) s.switchKind = 'none';
     // v2 -> v3: instructions no longer assume texting (that is now the "Situation" setting).
@@ -171,6 +182,7 @@ function toast(kind, key, vars) {
 // Bar icons are inline SVG (some themes replace the icon font, which turned the gear into a box).
 const SVG_CHAT = '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.4A8 8 0 1 1 21 12z"/></svg>';
 const SVG_GEAR = '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
+const SVG_CLOCK = '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2"/><path d="M5 4 3 6M19 4l2 2"/></svg>';
 function svgEl(tag, cls, svg, attrs = {}) {
     const el = h(tag, { class: cls, ...attrs });
     el.innerHTML = svg; // fixed markup from this file, no user text
@@ -226,9 +238,16 @@ function applyPrompt() {
     if (text && state.shortHint) text += `\n${SHORT_HINT}`;
     if (text && state.allowSkip) text += `\n${NO_REPLY_LINE}`;
     if (text && state.firstGen) {
-        text += `\n${FIRST_LINE.replace('{mins}', String(state.firstGen.mins))}`;
-        if (state.firstGen.nr === 'read') text += `\n${FIRST_READ}`;
-        if (state.firstGen.nr === 'unread') text += `\n${FIRST_UNREAD}`;
+        const g = state.firstGen;
+        text += `\n${FIRST_LINE.replace('{mins}', String(g.mins))}`;
+        if (g.n > 0) {
+            text += `\n${FIRST_AGAIN.replace('{n}', String(g.n))}`;
+            if (g.pace === 'fast') text += `\n${FIRST_FASTER}`;
+            if (g.pace === 'slow') text += `\n${FIRST_SLOWER}`;
+        } else {
+            if (g.nr === 'read') text += `\n${FIRST_READ}`;
+            if (g.nr === 'unread') text += `\n${FIRST_UNREAD}`;
+        }
     }
     try { c.setExtensionPrompt(PROMPT_KEY, text, 1, 0, false, 0); } catch (e) { console.error('[Double Text] prompt', e); }
 }
@@ -498,14 +517,38 @@ function firstReady() {
     if (!s.firstText || !isTexting() || ctx().groupId || !chatKey()) return false;
     const m = lastMessage();
     if (!m || m.is_user || m.is_system) return false;
-    // The last reply must be a texting reply, and not already one sent first.
-    return msgMode(m) === 'text' && !msgFirst(m);
+    // The last reply must be a texting reply, and the texts sent first since it must not be used up.
+    return msgMode(m) === 'text' && firstStreak() < s.firstMax;
+}
+// How many text-first replies in a row end the chat (before index `end`), since the last message that is not one.
+function firstStreak(end) {
+    const chat = ctx().chat || [];
+    let n = 0;
+    for (let i = (end ?? chat.length) - 1; i >= 0; i--) {
+        const m = chat[i];
+        if (!m || m.is_system) continue;
+        if (m.is_user || !msgFirst(m)) break;
+        n++;
+    }
+    return n;
+}
+// The wait before the next text-first: the 2nd and 3rd follow the pace setting.
+function firstWaitMins(n) {
+    const s = settings();
+    const base = s.firstMin;
+    if (!n || s.firstPace === 'same') return base;
+    if (s.firstPace === 'slow') return Math.min(FIRST_MAX * 4, base * (2 ** n));
+    return Math.max(FIRST_MIN, Math.ceil(base / (2 ** n)));
 }
 function clearFirst() {
     if (state.firstTimer) clearTimeout(state.firstTimer);
+    if (state.firstTick) clearInterval(state.firstTick);
     state.firstTimer = null;
+    state.firstTick = null;
     state.firstChat = null;
     state.firstTarget = null;
+    state.firstEnd = 0;
+    updateFirstButton();
 }
 // (Re)start the wait when what it waits after changes; force restarts it (typing).
 function syncFirst(force = false) {
@@ -513,13 +556,19 @@ function syncFirst(force = false) {
     if (!firstReady()) { clearFirst(); return; }
     const c = ctx();
     const m = lastMessage();
-    const mins = settings().firstMin;
-    const target = `${chatKey()}|${c.chat.length}|${m.swipe_id ?? 0}|${mins}`;
+    const s = settings();
+    const n = firstStreak();
+    const mins = firstWaitMins(n);
+    const target = `${chatKey()}|${c.chat.length}|${m.swipe_id ?? 0}|${mins}|${n}/${s.firstMax}`;
     if (!force && state.firstTimer && state.firstTarget === target) return;
     clearFirst();
     state.firstChat = chatKey();
     state.firstTarget = target;
+    state.firstEnd = Date.now() + mins * 60000;
     state.firstTimer = setTimeout(fireFirst, mins * 60000);
+    // The bar button shows the minutes left; a light tick keeps it current.
+    state.firstTick = setInterval(updateFirstButton, 15000);
+    updateFirstButton();
 }
 function firstBusy() {
     return isGenerating() || state.flushing || state.ownGen || !!state.timer || !!state.pendingFire
@@ -533,13 +582,21 @@ async function fireFirst() {
     if (firstBusy()) {
         // Typing, a reply, or another extension's generation: look again a little later.
         state.firstTimer = setTimeout(fireFirst, FIRST_RETRY_MS);
+        state.firstEnd = Date.now() + FIRST_RETRY_MS;
+        updateFirstButton();
         return;
     }
     clearFirst();
+    const c = ctx();
     const last = lastMessage();
-    state.firstGen = { mins: settings().firstMin, nr: noReplyKind(last), swipe: false, chat, target };
+    const n = firstStreak();
+    // The reply it follows stays shown while the new one is written (not hidden as the one being made).
+    const keep = c.chat.length - 1;
+    state.firstGen = { mins: firstWaitMins(n), nr: noReplyKind(last), n, pace: settings().firstPace, swipe: false, chat, target, keep };
+    document.querySelector(`#chat .mes[mesid="${keep}"]`)?.classList.add('dt-keep');
     state.ownGen = true;
     applyPrompt();
+    renderBar();
     try {
         await ctx().generate('normal', { automatic_trigger: true });
     } catch (e) {
@@ -547,8 +604,10 @@ async function fireFirst() {
     } finally {
         state.firstGen = null;
         state.ownGen = false;
+        document.querySelectorAll('#chat .mes.dt-keep').forEach(el => el.classList.remove('dt-keep'));
         applyPrompt();
         renderBar();
+        refreshRuns();
         syncFirst();
     }
 }
@@ -646,7 +705,8 @@ function onGenerationStarted(type, _opts, dryRun) {
             const last = chat[chat.length - 1];
             if (last && !last.is_user && msgFirst(last)) {
                 const before = chat[chat.length - 2];
-                state.firstGen = { mins: settings().firstMin, nr: before && !before.is_user ? noReplyKind(before) : null, swipe: true, chat: chatKey() };
+                const n = firstStreak(chat.length - 1);
+                state.firstGen = { mins: firstWaitMins(n), nr: before && !before.is_user ? noReplyKind(before) : null, n, pace: settings().firstPace, swipe: true, chat: chatKey() };
                 applyPrompt();
             }
         }
@@ -891,7 +951,7 @@ function formatTime(msg, id) {
 }
 function shouldSkip(mesEl) {
     if (mesEl.querySelector('.edit_textarea')) return true;
-    if (document.body.classList.contains('dt-gen') && mesEl.classList.contains('last_mes') && mesEl.getAttribute('is_user') !== 'true') return true;
+    if (document.body.classList.contains('dt-gen') && mesEl.classList.contains('last_mes') && mesEl.getAttribute('is_user') !== 'true' && !mesEl.classList.contains('dt-keep')) return true;
     return false;
 }
 
@@ -1101,7 +1161,7 @@ function segMembers() {
 function clearPart(el) {
     unwrap(el.querySelector('.mes_text'));
     el.querySelectorAll(':scope .dt-avname, :scope > .dt-day, :scope > .dt-sms-top, :scope > .dt-sms-end, :scope > .dt-talk-start').forEach(x => x.remove());
-    el.classList.remove('dt-sms', 'dt-talk', 'dt-sms-first', 'dt-sms-last', 'dt-sms-closed', 'dt-unread', 'dt-cont', 'dt-tools-open', 'dt-newday');
+    el.classList.remove('dt-sms', 'dt-talk', 'dt-sms-first', 'dt-sms-last', 'dt-sms-closed', 'dt-unread', 'dt-cont', 'dt-fresh', 'dt-tools-open', 'dt-newday');
 }
 // light: class changes only (used while a reply streams in, when bubbles are not split).
 function scanChat(force = false, light = false) {
@@ -1281,8 +1341,12 @@ function refreshRuns() {
         // A hidden no-reply message does not break the run around it.
         if (state.on && noReplyKind(chat[Number(el.getAttribute('mesid'))])) return;
         const key = `${el.getAttribute('is_user')}|${el.getAttribute('ch_name') || ''}`;
+        // A text sent first came on its own later: it starts a new run, and the one before keeps its time.
+        const id = Number(el.getAttribute('mesid'));
+        const fresh = msgFirst(chat[id]) || (!!state.firstGen && !state.firstGen.swipe && id > state.firstGen.keep);
+        el.classList.toggle('dt-fresh', fresh);
         // A new day or a new part starts a new run (avatar and name again).
-        el.classList.toggle('dt-cont', key === prev && !el.classList.contains('dt-newday') && !el.classList.contains('dt-sms-first'));
+        el.classList.toggle('dt-cont', key === prev && !fresh && !el.classList.contains('dt-newday') && !el.classList.contains('dt-sms-first'));
         prev = key;
     });
     queueHangFix();
@@ -1776,6 +1840,41 @@ function chipText() {
     if (s.restore?.kind === 'preset') return t('chipPreset');
     return t(state.mode === 'talk' ? 'chipTalk' : 'chipMode');
 }
+// ---------- text-first button in the bar ----------
+// Off: faded. On and counting: "Text-first 4 min" (or "soon"). On but not waiting: just the name.
+function firstLabel() {
+    const s = settings();
+    if (!s.firstText) return { on: false, text: t('firstBtn') };
+    const busy = !!state.firstGen && !state.firstGen.swipe;
+    let text = t('firstBtn');
+    if (!busy && state.firstTimer && state.firstEnd && state.firstChat === chatKey()) {
+        const left = state.firstEnd - Date.now();
+        text = left < 60000 ? t('firstBtnSoon') : t('firstBtnMin', { n: Math.ceil(left / 60000) });
+        if (s.firstMax > 1) text += ` · ${firstStreak() + 1}/${s.firstMax}`;
+    }
+    return { on: true, text };
+}
+function firstButton(compact) {
+    const s = settings();
+    const { on, text } = firstLabel();
+    const tip = on ? t('firstBtnTipOn', { n: s.firstMin }) : t('firstBtnTipOff');
+    const btn = h('button', {
+        class: `dt-firstbtn${on ? ' dt-on' : ''}${compact ? ' dt-compact' : ''}`, type: 'button', 'aria-pressed': String(on),
+        'aria-label': `${t('firstName')}: ${text}`, title: tip,
+        onclick: () => setSetting('firstText', !settings().firstText),
+    });
+    btn.append(svgEl('span', 'dt-ficon', SVG_CLOCK, { 'aria-hidden': 'true' }), h('span', { class: 'dt-flabel', text }));
+    return btn;
+}
+function updateFirstButton() {
+    const btn = document.querySelector('#dt_bar .dt-firstbtn');
+    if (!btn) return;
+    const { text } = firstLabel();
+    const label = btn.querySelector('.dt-flabel');
+    if (label && label.textContent !== text) label.textContent = text;
+    btn.setAttribute('aria-label', `${t('firstName')}: ${text}`);
+}
+
 function renderBar() {
     const bar = ensureBar();
     if (!bar) return;
@@ -1820,7 +1919,8 @@ function renderBar() {
         status = h('span', { class: 'dt-status', text: chipText() });
     }
     const gear = svgEl('button', 'dt-gear', SVG_GEAR, { type: 'button', 'aria-label': t('quickSettings'), title: t('quickSettings'), onclick: openModal });
-    row.append(h('span', { class: 'dt-pill' }, icon, status), ...btns, gear);
+    const first = isTexting() && !ctx().groupId ? firstButton(btns.length > 0) : null;
+    row.append(h('span', { class: 'dt-pill' }, icon, status), ...btns, ...(first ? [first] : []), gear);
     bar.append(row);
     updateCountdown();
 }
@@ -1939,13 +2039,14 @@ function setSetting(key, val) {
     const s = settings();
     if (key === 'waitSec') val = Math.min(30, Math.max(3, Number(val) || 8));
     if (key === 'firstMin') val = firstMinutes(val);
+    if (key === 'firstMax') val = Math.min(FIRST_COUNT_MAX, Math.max(1, Math.round(Number(val)) || 1));
     s[key] = val;
     save();
     if (key === 'style') { applyPrompt(); scanChat(true); }
     if (key === 'askNoInfo' || key === 'textAlert') applyPrompt();
     if (['scheme', 'showMyAvatar', 'plainBg', 'hideThinking', 'swipeShow', 'avatarSpot', 'tail'].includes(key)) { applyLook(); scanChat(true); }
     if (key === 'clock' || key === 'panels' || key === 'firstTag') scanChat(true);
-    if (key === 'firstText' || key === 'firstMin') syncFirst(true);
+    if (['firstText', 'firstMin', 'firstMax', 'firstPace'].includes(key)) syncFirst(true);
     if (key === 'replyMode' && val === 'manual') clearTimer();
     if (key === 'toggleSpot') ensureToggle();
     renderAll();
@@ -2037,8 +2138,11 @@ function buildModalBody() {
     const firstWait = line(t('firstWaitName'), null, h('div', { class: 'dt-numrow' },
         seg('firstMin', [[3, t('minUnit', { n: 3 })], [5, t('minUnit', { n: 5 })], [10, t('minUnit', { n: 10 })], [30, t('minUnit', { n: 30 })]]),
         firstNum));
+    const firstCount = line(t('firstMaxName'), null, seg('firstMax', [[1, t('timesUnit', { n: 1 })], [2, t('timesUnit', { n: 2 })], [3, t('timesUnit', { n: 3 })]]));
+    const firstPace = line(t('firstPaceName'), null, seg('firstPace', [['slow', t('firstPaceSlow')], ['same', t('firstPaceSame')], ['fast', t('firstPaceFast')]]));
     const firstTagLine = line(t('firstTagName'), t('firstTagNote'), onOff('firstTag'));
-    if (!s.firstText) { firstWait.classList.add('dt-dim'); firstTagLine.classList.add('dt-dim'); }
+    if (!s.firstText) [firstWait, firstCount, firstPace, firstTagLine].forEach(el => el.classList.add('dt-dim'));
+    else if (s.firstMax < 2) firstPace.classList.add('dt-dim');
 
     return [
         modeCard(),
@@ -2050,6 +2154,8 @@ function buildModalBody() {
             line(t('askNoInfoShort'), null, seg('askNoInfo', [[false, t('off')], [true, t('on')]])),
             line(t('firstName'), t('firstNote'), firstSw),
             firstWait,
+            firstCount,
+            firstPace,
             firstTagLine,
             h('div', { class: 'dt-sec dt-sec-row' },
                 h('button', { class: 'dt-btn dt-wide', type: 'button', onclick: editPrompt }, t('editPrompt')),
@@ -2079,19 +2185,108 @@ function openModal() {
     card.append(head, body);
     const overlay = h('div', { id: 'dt_modal' }, card);
     overlay.addEventListener('click', (e) => { if (e.target === overlay) closeModal(); });
+    // Phone keyboard: the window keeps its size and place; only its inside scrolls so the field stays in view.
+    overlay.addEventListener('pointerdown', onModalPress);
+    overlay.addEventListener('pointerup', onModalPress);
+    overlay.addEventListener('pointercancel', onModalPress);
+    overlay.addEventListener('focusin', onModalFocus);
+    overlay.addEventListener('focusout', onModalBlur);
+    kb.lock = false;
     document.body.append(overlay);
     sizeModal();
+}
+// ---------- phone keyboard in the quick settings window ----------
+// Same way as the other extensions: remember the height before the keyboard, keep the window as it is while a
+// field has focus, add room at the bottom of the inside on the tap (before the keyboard), and scroll only down.
+const kb = { lock: false, fullH: 0, top: 0, press: null, padTimer: null, leaveTimer: null };
+const isTouch = () => { try { return matchMedia('(pointer: coarse)').matches; } catch { return false; } };
+const isField = (el) => !!el && (el.tagName === 'TEXTAREA' || el.tagName === 'SELECT'
+    || (el.tagName === 'INPUT' && !['checkbox', 'radio', 'range', 'button', 'submit'].includes(el.type)));
+function modalBody() { return document.querySelector('#dt_modal .dt-body'); }
+function addKbPad() {
+    const body = modalBody();
+    if (!body) return;
+    const vv = window.visualViewport;
+    const full = kb.fullH || vv?.height || window.innerHeight;
+    const want = Math.max(260, Math.round(full * 0.45), Math.round(full - (vv?.height || full)));
+    let pad = body.querySelector(':scope > .dt-kbpad');
+    if (!pad) { pad = h('div', { class: 'dt-kbpad', 'aria-hidden': 'true' }); body.append(pad); }
+    if ((parseFloat(pad.style.height) || 0) < want) pad.style.height = `${want}px`;
+}
+function dropKbPad() {
+    const body = modalBody();
+    const pad = body?.querySelector(':scope > .dt-kbpad');
+    if (!pad) return;
+    pad.remove();
+    body.scrollTop = Math.min(body.scrollTop, Math.max(0, body.scrollHeight - body.clientHeight));
+}
+function onModalPress(e) {
+    if (!isTouch()) return;
+    if (e.type === 'pointerdown') { kb.press = isField(e.target) ? { x: e.clientX, y: e.clientY, at: Date.now() } : null; return; }
+    if (e.type === 'pointercancel') { kb.press = null; return; }
+    const p = kb.press;
+    kb.press = null;
+    if (!p || !isField(e.target) || Math.hypot(e.clientX - p.x, e.clientY - p.y) > 10 || Date.now() - p.at > 800) return;
+    addKbPad();
+    clearTimeout(kb.padTimer);
+    kb.padTimer = setTimeout(() => { if (!kb.lock) dropKbPad(); }, 800);
+}
+function onModalFocus(e) {
+    if (!isTouch() || !isField(e.target)) return;
+    clearTimeout(kb.leaveTimer);
+    if (!kb.lock) {
+        kb.lock = true;
+        kb.top = document.querySelector('#dt_modal .dt-card')?.getBoundingClientRect().top || 0;
+    }
+    addKbPad();
+    const field = e.target;
+    [0, 320, 650].forEach(ms => setTimeout(() => keepFieldInView(field), ms));
+}
+function onModalBlur() {
+    if (!kb.lock) return;
+    setTimeout(() => {
+        const overlay = document.getElementById('dt_modal');
+        if (overlay && isField(document.activeElement) && overlay.contains(document.activeElement)) return; // moved to another field
+        leaveModalField();
+    }, 0);
+}
+function leaveModalField() {
+    dropKbPad();
+    clearTimeout(kb.leaveTimer);
+    kb.leaveTimer = setTimeout(() => { kb.lock = false; sizeModal(); }, 700);
+}
+// Scroll the inside (down only) so the field sits above the keyboard. Positions are field − window (both rects).
+function keepFieldInView(field) {
+    const overlay = document.getElementById('dt_modal');
+    const body = modalBody();
+    const card = overlay?.querySelector('.dt-card');
+    if (!kb.lock || !body || !card || !field.isConnected || document.activeElement !== field) return;
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const full = kb.fullH || vv.height;
+    if (vv.height < full - 80) addKbPad();
+    if (vv.offsetTop > 2) return; // Safari already moved the page to show it
+    const bottom = field.getBoundingClientRect().bottom - card.getBoundingClientRect().top;
+    const limit = vv.height - kb.top - 56;
+    if (bottom > limit) body.scrollTop += Math.ceil(bottom - limit);
 }
 function sizeModal() {
     const overlay = document.getElementById('dt_modal');
     if (!overlay) return;
     const vv = window.visualViewport;
-    const hgt = Math.round(vv?.height || window.innerHeight);
+    if (kb.lock) return; // a field has focus: keep the window as it was before the keyboard
+    kb.fullH = Math.round(vv?.height || window.innerHeight);
+    const hgt = kb.fullH;
     overlay.style.setProperty('top', `${Math.round(vv?.offsetTop || 0)}px`, 'important');
     overlay.style.setProperty('height', `${hgt}px`, 'important');
     overlay.querySelector('.dt-card')?.style.setProperty('max-height', `${Math.max(240, hgt - 32)}px`, 'important');
 }
-function closeModal() { document.getElementById('dt_modal')?.remove(); }
+function closeModal() {
+    document.getElementById('dt_modal')?.remove();
+    clearTimeout(kb.leaveTimer);
+    clearTimeout(kb.padTimer);
+    kb.lock = false;
+}
 function refreshModal() {
     const overlay = document.getElementById('dt_modal');
     if (!overlay) return;
@@ -2100,6 +2295,11 @@ function refreshModal() {
     overlay.querySelector('.dt-title').textContent = t('title');
     body?.replaceChildren(...buildModalBody());
     if (body) body.scrollTop = top;
+    // Drawn again: the keyboard room went with it. Put it back, or let go if the field is gone.
+    if (kb.lock) {
+        if (isField(document.activeElement) && overlay.contains(document.activeElement)) addKbPad();
+        else leaveModalField();
+    }
 }
 
 function buildPanel() {
@@ -2165,6 +2365,8 @@ function buildPanel() {
         h('small', { class: 'dt-pdesc', text: t('askNoInfoDesc') }),
         boolBox('firstText', t('firstName')),
         row(t('firstMinName'), firstMin),
+        row(t('firstMaxName'), select('firstMax', [[1, t('timesUnit', { n: 1 })], [2, t('timesUnit', { n: 2 })], [3, t('timesUnit', { n: 3 })]])),
+        row(t('firstPaceName'), select('firstPace', [['slow', t('firstPaceSlowLong')], ['same', t('firstPaceSame')], ['fast', t('firstPaceFastLong')]])),
         boolBox('firstTag', t('firstTagName')),
         h('small', { class: 'dt-pdesc', text: t('firstDesc') }),
         row(t('paceName'), select('pace', [['slow', t('paceSlow')], ['normal', t('paceNormal')], ['fast', t('paceFast')]])),

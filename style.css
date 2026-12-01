@@ -608,9 +608,10 @@ body.dt-nothink #chat .mes.dt-sms:not(.dt-tools-open):not(:has(textarea)) .mes_r
     display: none !important;
 }
 
-/* time only on the last message of a run from the same sender */
-#chat .mes.dt-sms[is_user="true"]:not(.dt-sms-last):has(+ .mes.dt-sms[is_user="true"]) .dt-time,
-#chat .mes.dt-sms[is_user="false"]:not(.dt-sms-last):has(+ .mes.dt-sms[is_user="false"]) .dt-time {
+/* time only on the last message of a run from the same sender
+   (a text sent first starts its own run, so the message before it keeps its time) */
+#chat .mes.dt-sms[is_user="true"]:not(.dt-sms-last):has(+ .mes.dt-sms[is_user="true"]:not(.dt-fresh)) .dt-time,
+#chat .mes.dt-sms[is_user="false"]:not(.dt-sms-last):has(+ .mes.dt-sms[is_user="false"]:not(.dt-fresh)) .dt-time {
     display: none;
 }
 /* folded info block */
@@ -700,11 +701,12 @@ body.dt-on.dt-gen #chat .mes.dt-unread .dt-row::before {
     40% { opacity: 1; }
 }
 
-/* while a messenger reply streams in, show "typing" instead of the growing text */
-body.dt-gen #chat .mes.dt-sms.last_mes[is_user="false"] .mes_text {
+/* while a messenger reply streams in, show "typing" instead of the growing text
+   (not the reply a text sent first follows: that one is done and stays shown) */
+body.dt-gen #chat .mes.dt-sms.last_mes[is_user="false"]:not(.dt-keep) .mes_text {
     display: none;
 }
-body.dt-gen #chat .mes.dt-sms.last_mes[is_user="false"] .mes_block::after {
+body.dt-gen #chat .mes.dt-sms.last_mes[is_user="false"]:not(.dt-keep) .mes_block::after {
     content: '• • •';
     display: inline-block;
     align-self: flex-start;
@@ -802,6 +804,38 @@ body.dt-gen #chat .mes.dt-sms.last_mes[is_user="false"] .mes_block::after {
     cursor: pointer;
     touch-action: manipulation;
 }
+/* text-first on/off: faded when off, accent when on; shows the minutes left while waiting */
+#dt_bar button.dt-firstbtn {
+    flex: 0 1 auto;
+    min-width: 0;
+    margin-left: auto;
+    height: 30px;
+    padding: 0 10px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    border-radius: 15px !important;
+    border: 1px solid var(--dt-bar-line) !important;
+    background: transparent !important;
+    color: var(--dt-dim) !important;
+    font: inherit;
+    font-size: 0.95em;
+    white-space: nowrap;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-touch-callout: none;
+    user-select: none;
+}
+#dt_bar button.dt-firstbtn.dt-on {
+    border-color: var(--dt-accent) !important;
+    background: var(--dt-accent) !important;
+    color: #fff !important;
+}
+#dt_bar .dt-firstbtn .dt-ficon { flex: none; display: flex; }
+#dt_bar .dt-firstbtn .dt-flabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#dt_bar button.dt-firstbtn.dt-compact { padding: 0 8px; }
+#dt_bar button.dt-firstbtn.dt-compact .dt-flabel { display: none; }
+#dt_bar button.dt-firstbtn + button.dt-gear { margin-left: 0; }
 #dt_bar button.dt-qx {
     flex: none;
     width: 32px;
@@ -1653,3 +1687,5 @@ body.dt-light #dt_bar .dt-alert-go { color: #3f679e; }
     font-size: 0.75em;
     line-height: 1.3;
 }
+/* room under the quick settings while the phone keyboard is up (removed when the field loses focus) */
+#dt_modal .dt-kbpad { flex: none; pointer-events: none; }
