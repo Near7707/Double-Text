@@ -3,7 +3,7 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.24';
+const VERSION = '0.1.25';
 const GROUPS_KEY = 'double_text_groups_v1';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
@@ -77,6 +77,7 @@ const DEFAULTS = {
     hideThinking: true,
     swipeShow: 'tidy',
     panels: 'show',
+    infoView: 'fold', // info blocks: 'fold' (📋 Info line), 'hide' (a small mark by the time), 'show' (open)
     toggleSpot: 'right',
     queueHintSeen: false,
     preset: '',
@@ -142,6 +143,7 @@ function settings() {
     s.firstMax = Math.min(FIRST_COUNT_MAX, Math.max(1, Math.round(Number(s.firstMax)) || 1));
     if (!['slow', 'same', 'fast'].includes(s.firstPace)) s.firstPace = 'same';
     if (!['show', 'hide'].includes(s.firstAvatar)) s.firstAvatar = 'show';
+    if (!['fold', 'hide', 'show'].includes(s.infoView)) s.infoView = 'fold';
     // v1 -> v2: preset switching became optional; an unfinished choice falls back to "no change".
     if ((s.v ?? 1) < 2 && s.switchKind === 'preset' && !s.preset) s.switchKind = 'none';
     // v2 -> v3: instructions no longer assume texting (that is now the "Situation" setting).
@@ -184,6 +186,7 @@ function toast(kind, key, vars) {
 // Bar icons are inline SVG (some themes replace the icon font, which turned the gear into a box).
 const SVG_CHAT = '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1.1-4.4A8 8 0 1 1 21 12z"/></svg>';
 const SVG_GEAR = '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
+const SVG_NOTE = '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6v3H9z"/><path d="M9 12h6M9 16h4"/></svg>';
 const SVG_CLOCK = '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2"/><path d="M5 4 3 6M19 4l2 2"/></svg>';
 function svgEl(tag, cls, svg, attrs = {}) {
     const el = h(tag, { class: cls, ...attrs });
@@ -472,6 +475,8 @@ function applyLook() {
     b.toggle('dt-nothink', !!s.hideThinking);
     b.toggle('dt-swipe-tidy', s.swipeShow === 'tidy');
     b.toggle('dt-swipe-fold', s.swipeShow === 'fold');
+    b.toggle('dt-info-hide', s.infoView === 'hide');
+    b.toggle('dt-info-show', s.infoView === 'show');
     b.toggle('dt-tail', !!s.tail);
     // Hooks for later styles: the current one is the basic skin and the bubble layout.
     for (const c of LOOK_CLASSES) b.toggle(c, true);
@@ -1098,6 +1103,11 @@ function decorate(mesEl, force = false) {
             rows.push(row); items.push(row);
         }
         const lastBubbleRow = [...rows].reverse().find(r => !r.classList.contains('dt-row-action') && !r.classList.contains('dt-row-info') && !r.classList.contains('dt-row-panel'));
+        // Info blocks hidden (a setting, CSS only): a small mark beside the time opens them. Always built, so the setting needs no redraw.
+        if (lastBubbleRow && rows.some(r => r.classList.contains('dt-row-info'))) {
+            wrap.classList.add('dt-has-info');
+            lastBubbleRow.append(svgEl('button', 'dt-info-mark', SVG_NOTE, { type: 'button', 'aria-label': t('infoOpen'), title: t('infoOpen'), 'aria-expanded': 'false' }));
+        }
         if (time && lastBubbleRow) lastBubbleRow.append(h('span', { class: 'dt-time', text: time }));
         // "Texted first": a small label above the first bubble (on the row, so it shows with that bubble).
         const firstBubbleRow = rows.find(r => r.querySelector(':scope > .dt-bubble'));
@@ -1396,6 +1406,14 @@ function onChatClick(e) {
     if (state.reveal) finishReveal();
     const target = /** @type {HTMLElement} */ (e.target);
     if (!target.closest?.('.mes.dt-sms')) return;
+    const mark = target.closest?.('.dt-info-mark');
+    if (mark) {
+        const w = mark.closest('.dt-wrap');
+        const open = !w.classList.contains('dt-info-open');
+        w.classList.toggle('dt-info-open', open);
+        mark.setAttribute('aria-expanded', String(open));
+        return;
+    }
     const infoBtn = target.closest?.('.dt-info-toggle');
     if (infoBtn) {
         const box = infoBtn.closest('.dt-info');
@@ -2047,7 +2065,7 @@ function setSetting(key, val) {
     save();
     if (key === 'style') { applyPrompt(); scanChat(true); }
     if (key === 'askNoInfo' || key === 'textAlert') applyPrompt();
-    if (['scheme', 'showMyAvatar', 'plainBg', 'hideThinking', 'swipeShow', 'avatarSpot', 'tail'].includes(key)) { applyLook(); scanChat(true); }
+    if (['scheme', 'showMyAvatar', 'plainBg', 'hideThinking', 'swipeShow', 'avatarSpot', 'tail', 'infoView'].includes(key)) { applyLook(); scanChat(true); }
     if (key === 'clock' || key === 'panels' || key === 'firstTag' || key === 'firstAvatar') scanChat(true);
     if (['firstText', 'firstMin', 'firstMax', 'firstPace'].includes(key)) syncFirst(true);
     if (key === 'replyMode' && val === 'manual') clearTimer();
@@ -2173,7 +2191,8 @@ function buildModalBody() {
             line(t('tailName'), null, onOff('tail')),
             line(t('plainBgShort'), null, onOff('plainBg')),
             line(t('hideThinkingName'), null, onOff('hideThinking')),
-            line(t('swipeName'), null, seg('swipeShow', [['tidy', t('swipeTidy')], ['fold', t('swipeFold')], ['keep', t('swipeKeep')]]))),
+            line(t('swipeName'), null, seg('swipeShow', [['tidy', t('swipeTidy')], ['fold', t('swipeFold')], ['keep', t('swipeKeep')]])),
+            line(t('infoViewName'), null, seg('infoView', [['fold', t('infoFold')], ['hide', t('infoHide')], ['show', t('infoShow')]]))),
         group('more', t('groupMore'), false,
             section(t('spotName'), null, seg('toggleSpot', [['right', t('spotRight')], ['input', t('spotInputShort')], ['menu', t('spotMenuShort')]])),
             section(t('switchName'), null, seg('switchKind', [['none', t('switchNone')], ['preset', t('switchPreset')], ['profile', t('switchProfile')]]), target),
@@ -2399,6 +2418,8 @@ function buildPanel() {
         h('small', { class: 'dt-pdesc', text: t('hideThinkingDesc') }),
         row(t('swipeName'), select('swipeShow', [['tidy', t('swipeTidy')], ['fold', t('swipeFold')], ['keep', t('swipeKeep')]])),
         h('small', { class: 'dt-pdesc', text: t('swipeDesc') }),
+        row(t('infoViewName'), select('infoView', [['fold', t('infoFold')], ['hide', t('infoHide')], ['show', t('infoShow')]])),
+        h('small', { class: 'dt-pdesc', text: t('infoViewDesc') }),
         row(t('panelName'), select('panels', [['show', t('panelShow')], ['fold', t('panelFold')]])),
         h('small', { class: 'dt-pdesc', text: t('panelDesc') }),
         head('groupMore'),

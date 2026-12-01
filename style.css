@@ -653,6 +653,37 @@ body.dt-nothink #chat .mes.dt-sms:not(.dt-tools-open):not(:has(textarea)) .mes_r
     display: block;
 }
 .dt-info-body p { margin: 0; }
+
+/* Info blocks: Hide (a small mark by the time opens them) / As is (always open) */
+#chat .dt-row > button.dt-info-mark {
+    display: none;
+    flex: none;
+    align-self: flex-end;
+    width: 24px;
+    height: 24px;
+    margin: 0 -6px -4px -4px;
+    padding: 0;
+    align-items: center;
+    justify-content: center;
+    border: 0 !important;
+    border-radius: 6px !important;
+    background: transparent !important;
+    color: var(--dt-dim) !important;
+    font-size: 12px;
+    line-height: 1;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+}
+.mes[is_user="true"] .dt-row > .dt-info-mark { order: 1; margin: 0 -4px -4px -6px; }
+#chat .dt-row > button.dt-info-mark svg { display: block; width: 12px; height: 12px; pointer-events: none; }
+body.dt-info-hide #chat .dt-wrap.dt-has-info .dt-row > button.dt-info-mark { display: inline-flex; }
+body.dt-info-hide #chat .dt-wrap.dt-info-open .dt-row > button.dt-info-mark { background: var(--dt-ai-border) !important; }
+body.dt-info-hide #chat .dt-wrap.dt-has-info:not(.dt-info-open) > .dt-row-info { display: none; }
+body.dt-info-hide #chat .dt-wrap.dt-has-info .dt-info-toggle,
+body.dt-info-show #chat .dt-info-toggle { display: none !important; }
+body.dt-info-hide #chat .dt-wrap.dt-has-info .dt-info-body,
+body.dt-info-show #chat .dt-info-body { display: block; margin-top: 0; }
 .dt-info-body br:first-child { display: none; }
 
 .dt-time {
