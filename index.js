@@ -3,7 +3,7 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.38';
+const VERSION = '0.1.39';
 const GROUPS_KEY = 'double_text_groups_v1';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
@@ -117,6 +117,7 @@ const state = {
     on: false,
     mode: null, // 'talk' (short chat, scene as it is) or 'text' (texting) while on
     rt: false, // this chat's time is real time (0.1.38; read from the room on opening, kept even while off)
+    rtKey: '', // the chat state.rt belongs to: between SillyTavern swapping the chat and CHAT_CHANGED, it is still the old one
     rtGap: null, // real-time chats: minutes between the newest message and the one before (set per generation)
     alertGone: '', // the "a text came" note closed with ✕ (chat|message|swipe), on screen only
     busyToggle: false,
@@ -522,8 +523,9 @@ function setRoomFlag(mode, key) {
     const md = roomMeta(key);
     if (!md) return;
     const cur = md[MODULE];
-    // state.rt is this chat's (key is the open chat): a choice made before the room could be written catches up here.
-    const rt = state.rt ? { rt: true } : {};
+    // state.rt when it belongs to this chat (a choice made before the room could be written catches up here);
+    // otherwise (the chat was just swapped and CHAT_CHANGED has not come yet) the room's own value stays.
+    const rt = (state.rtKey === key ? state.rt : cur?.rt === true) ? { rt: true } : {};
     if (mode) {
         if (cur && cur.on === true && (cur.mode === 'talk' ? 'talk' : 'text') === mode) return;
         md[MODULE] = mode === 'talk' ? { on: true, v: 1, mode: 'talk', ...rt } : { on: true, v: 1, ...rt };
@@ -538,11 +540,15 @@ function setRoomFlag(mode, key) {
 }
 // ---------- real-time chats (0.1.38) ----------
 function roomRealtime() { return ctx().chatMetadata?.[MODULE]?.rt === true; }
-function realtimeOn() { return state.rt && state.on && state.mode === 'text' && !ctx().groupId; }
+// This chat's real-time choice, only when state.rt is known to belong to the chat open now.
+function rtHere() { return state.rt && !!state.rtKey && state.rtKey === chatKey() && !ctx().groupId; }
+function readRealtime() { state.rt = roomRealtime(); state.rtKey = chatKey() || ''; }
+function realtimeOn() { return rtHere() && state.on && state.mode === 'text'; }
 function setRealtime(rt) {
     const key = chatKey();
     if (!key || ctx().groupId) return;
     state.rt = !!rt;
+    state.rtKey = key;
     // Like the mode: in page memory now, written into the room for SillyTavern's next save.
     const md = roomMeta(key);
     if (md) {
@@ -559,7 +565,12 @@ function setRealtime(rt) {
 }
 // "Wednesday, 10:43 AM": weekday and time only, in English for the AI.
 function nowText() {
-    try { return new Date().toLocaleString('en-US', { weekday: 'long', hour: 'numeric', minute: '2-digit' }); } catch { return new Date().toString().slice(0, 21); }
+    const d = new Date();
+    try { return d.toLocaleString('en-US', { weekday: 'long', hour: 'numeric', minute: '2-digit' }); } catch {
+        const day = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][d.getDay()];
+        const h = d.getHours();
+        return `${day} ${h % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+    }
 }
 // Minutes between the newest message (the first of my latest run) and the one before it. A reply being redone is skipped.
 function realtimeGap(type) {
@@ -1626,7 +1637,7 @@ function refreshParts(inSeg) {
             }
             // a long gap between two messages: "3 hours later" (screen only). With info-block times only in a
             // real-time chat, where the story moves with the real clock.
-            if (!story || (state.rt && !talk && !ctx().groupId)) {
+            if (!story || (rtHere() && !talk)) {
                 const gapMin = settings().gapLine;
                 const gap = gapMin > 0 ? minsBetween(chat[prev], chat[id]) : null;
                 if (gap !== null && gap >= gapMin) label = [label, gapText(gap)].filter(Boolean).join(' · ');
@@ -2536,11 +2547,12 @@ function modeCard() {
 // This chat's time (0.1.38): the story's own time, or real time told to the AI (texting only).
 function clockLine() {
     const blocked = !!ctx().groupId || !chatKey();
+    const rt = rtHere();
     const btn = (val, label) => h('button', {
-        class: `dt-segbtn${state.rt === val ? ' dt-on' : ''}`, type: 'button', 'aria-pressed': String(state.rt === val),
-        disabled: blocked || undefined, onclick: () => { if (state.rt !== val) setRealtime(val); },
+        class: `dt-segbtn${rt === val ? ' dt-on' : ''}`, type: 'button', 'aria-pressed': String(rt === val),
+        disabled: blocked || undefined, onclick: () => { if (rtHere() !== val) setRealtime(val); },
     }, label);
-    const el = line(t('roomClockName'), t(state.rt ? 'roomClockRealNote' : 'roomClockStoryNote'),
+    const el = line(t('roomClockName'), t(rt ? 'roomClockRealNote' : 'roomClockStoryNote'),
         h('div', { class: 'dt-seg', role: 'group', 'aria-label': t('roomClockName') }, btn(false, t('roomClockStory')), btn(true, t('roomClockReal'))));
     if (blocked || (state.on && state.mode !== 'text')) el.classList.add('dt-dim');
     return el;
@@ -2600,7 +2612,7 @@ function buildModalBody() {
     const firstTopic = line(t('firstTopicName'), t('firstTopicNote'), seg('firstTopic', [['same', t('firstTopicSame')], ['new', t('firstTopicNew')], ['mix', t('firstTopicMix')]]));
     const firstLate = line(t('firstLateName'), t('firstLateNote'), seg('firstLate', [['ask', t('firstLateAsk')], ['wait', t('firstLateWait')]]));
     const gapLine = line(t('gapName'), t('gapNote'), seg('gapLine', [[0, t('off')], [30, t('minUnit', { n: 30 })], [60, t('hourUnit', { n: 1 })], [180, t('hourUnit', { n: 3 })]]));
-    if (s.clock === 'story' && !state.rt) gapLine.classList.add('dt-dim');
+    if (s.clock === 'story' && !rtHere()) gapLine.classList.add('dt-dim');
     if (!s.firstText) [firstWait, firstCount, firstPace, firstTopic, firstLate, firstAv, firstTagLine].forEach(el => el.classList.add('dt-dim'));
     else if (s.firstMax < 2) firstPace.classList.add('dt-dim');
 
@@ -2810,7 +2822,7 @@ function buildPanel() {
     const roomClock = h('select', { class: 'text_pole' },
         h('option', { value: 'story', text: t('roomClockStory') }),
         h('option', { value: 'real', text: t('roomClockReal') }));
-    roomClock.value = state.rt ? 'real' : 'story';
+    roomClock.value = rtHere() ? 'real' : 'story';
     if (blocked) roomClock.disabled = true;
     roomClock.addEventListener('change', () => setRealtime(roomClock.value === 'real'));
     const wait = h('input', { type: 'number', class: 'text_pole', min: '3', max: '30', step: '1', value: String(s.waitSec) });
@@ -2954,7 +2966,7 @@ async function onChatChanged() {
     restorePendingForChat();
     state.alertGone = '';
     state.firstLateGone = ''; // opening the chat again asks again if the time has passed
-    state.rt = roomRealtime();
+    readRealtime();
     state.rtGap = null;
     // Entering a room that had a mode on turns it back on.
     const mode = roomMode();
@@ -3044,7 +3056,7 @@ async function init() {
     applyLook();
     applyPrompt();
     if (settings().restore) await restorePreset();
-    state.rt = roomRealtime();
+    readRealtime();
     const mode = roomMode();
     if (mode) await turnOn({ fromRoom: true, mode });
     scanChat(true);
