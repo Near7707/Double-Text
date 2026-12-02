@@ -3,7 +3,7 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.36';
+const VERSION = '0.1.37';
 const GROUPS_KEY = 'double_text_groups_v1';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
@@ -45,6 +45,13 @@ const FIRST_UNREAD = '[Before that, {{char}} had not read {{user}}\'s messages y
 const FIRST_AGAIN = '[{{char}} already texted {{user}} first {n} time(s) since {{user}}\'s last message, and {{user}} has not answered yet.]';
 const FIRST_FASTER = '[{{char}} is texting again sooner than last time: the texts are coming closer together.]';
 const FIRST_SLOWER = '[{{char}} waited longer this time than last time before texting again.]';
+// 0.1.37: a text-first taken from the "they texted you" note after a long gap tells the real time that passed;
+// "something new" texts start a new topic instead of picking up the last one.
+const FIRST_LATE_LINE = '[{{user}} has sent nothing for {time} since {{char}}\'s last message: that much real time has passed. Now {{char}} texts {{user}} first, on their own, in character. Whether and how to mention the time that passed is up to {{char}}.]';
+const FIRST_NEW_LINE = '[This text does not pick up what they were last talking about. {{char}} brings up something new of their own: something from their day, something they saw, did or thought of, or something they want to share or ask. It fits where {{char}} is and what {{char}} is doing in the story.]';
+const FIRST_FRESH_LINE = '[Do not open this text the same way as {{char}}\'s earlier texts.]';
+const FIRST_LATE_SLACK_MS = 5 * 60000; // a wait that ended this much later than planned (phone asleep) asks instead
+const GAP_STEPS = [0, 30, 60, 180];
 const FIRST_COUNT_MAX = 3;
 const FIRST_MIN = 1;
 const FIRST_MAX = 180;
@@ -76,7 +83,10 @@ const DEFAULTS = {
     firstPace: 'same', // wait before the 2nd and 3rd: 'slow' (doubles), 'same', 'fast' (halves)
     firstAvatar: 'show', // a text sent first: 'show' its avatar and name again, or 'hide' (joins the bubbles above)
     firstTag: false,
+    firstTopic: 'mix', // what a text sent first is about: 'same' (carry on), 'new' (something new), 'mix'
+    firstLate: 'ask', // opening a chat whose quiet time already passed: 'ask' (a note to tap), 'wait' (wait again)
     clock: 'real',
+    gapLine: 60, // a "3 hours later" line after a gap of at least this many minutes (0 = off; real time only)
     showMyAvatar: true,
     avatarSpot: 'above',
     tail: true,
@@ -131,7 +141,9 @@ const state = {
     firstEnd: 0, // when the current wait ends (for the bar button)
     firstTick: null,
     firstHold: null, // text-first: a try made no reply here (chat|length|swipe), so wait for the user
-    firstGen: null, // {mins, nr, n, pace, swipe, keep} while a text-first reply is being made
+    firstGen: null, // {mins, late, topic, nr, n, pace, swipe, keep} while a text-first reply is being made
+    firstLate: null, // {key, chat}: the quiet time had already passed when this chat was opened, so the bar asks
+    firstLateGone: '', // the spot (firstHoldKey) where typing put the note away: wait as usual there
     crossed: new WeakSet(), // my messages sent from the line-up after a reply (page memory only)
     crossN: 0, // how many of them open the messages this reply answers
 };
@@ -155,6 +167,9 @@ function settings() {
     if (!['slow', 'same', 'fast'].includes(s.firstPace)) s.firstPace = 'same';
     if (!['show', 'hide'].includes(s.firstAvatar)) s.firstAvatar = 'show';
     if (!['fold', 'hide', 'show'].includes(s.infoView)) s.infoView = 'fold';
+    if (!['same', 'new', 'mix'].includes(s.firstTopic)) s.firstTopic = 'mix';
+    if (!['ask', 'wait'].includes(s.firstLate)) s.firstLate = 'ask';
+    s.gapLine = GAP_STEPS.includes(Number(s.gapLine)) ? Number(s.gapLine) : 60;
     if (!['short', 'moment', 'preset'].includes(s.replyLen)) s.replyLen = 'short';
     // v1 -> v2: preset switching became optional; an unfinished choice falls back to "no change".
     if ((s.v ?? 1) < 2 && s.switchKind === 'preset' && !s.preset) s.switchKind = 'none';
@@ -368,7 +383,7 @@ function applyPrompt() {
     if (text && state.crossN > 0) text += `\n${CROSSED_LINE.replace('{n}', String(state.crossN))}`;
     if (text && state.firstGen) {
         const g = state.firstGen;
-        text += `\n${FIRST_LINE.replace('{mins}', String(g.mins))}`;
+        text += g.late ? `\n${FIRST_LATE_LINE.replace('{time}', aboutTime(g.late))}` : `\n${FIRST_LINE.replace('{mins}', String(g.mins))}`;
         if (g.n > 0) {
             text += `\n${FIRST_AGAIN.replace('{n}', String(g.n))}`;
             if (g.pace === 'fast') text += `\n${FIRST_FASTER}`;
@@ -377,6 +392,7 @@ function applyPrompt() {
             if (g.nr === 'read') text += `\n${FIRST_READ}`;
             if (g.nr === 'unread') text += `\n${FIRST_UNREAD}`;
         }
+        if (g.topic === 'new') text += `\n${FIRST_NEW_LINE}\n${FIRST_FRESH_LINE}`;
     }
     try { c.setExtensionPrompt(PROMPT_KEY, text, 1, 0, false, 0); } catch (e) { console.error('[Double Text] prompt', e); }
 }
@@ -667,6 +683,7 @@ function firstWaitMins(n) {
     return Math.max(FIRST_MIN, Math.ceil(base / (2 ** n)));
 }
 function clearFirst() {
+    if (state.firstLate) { state.firstLate = null; setTimeout(renderBar, 0); }
     if (state.firstTimer) clearTimeout(state.firstTimer);
     if (state.firstTick) clearInterval(state.firstTick);
     state.firstTimer = null;
@@ -692,31 +709,94 @@ function syncFirst(force = false) {
     const n = firstStreak();
     const mins = firstWaitMins(n);
     const target = `${chatKey()}|${c.chat.length}|${m.swipe_id ?? 0}|${mins}|${n}/${s.firstMax}`;
+    // Opened after the quiet time already passed (or the setting changed to a shorter one): ask with a note
+    // instead of counting again or sending on its own. Typing puts the note away and waits as usual.
+    const key = firstHoldKey();
+    if (s.firstLate === 'ask' && state.firstLateGone !== key) {
+        if (state.firstLate && state.firstLate.key === key) return;
+        const gone = sinceMins(m);
+        if (gone !== null && gone >= mins && !(state.firstTimer && state.firstTarget === target)) { askLate(key); return; }
+    }
     if (!force && state.firstTimer && state.firstTarget === target) return;
     clearFirst();
     state.firstChat = chatKey();
     state.firstTarget = target;
     state.firstEnd = Date.now() + mins * 60000;
-    state.firstTimer = setTimeout(fireFirst, mins * 60000);
+    state.firstTimer = setTimeout(() => fireFirst(), mins * 60000);
     // The bar button shows the minutes left; a light tick keeps it current.
     state.firstTick = setInterval(updateFirstButton, 15000);
     updateFirstButton();
+}
+function askLate(key) {
+    clearFirst();
+    state.firstLate = { key, chat: chatKey() };
+    renderBar();
+}
+// "Get it" on the note: one text-first now, told how much real time passed.
+function receiveLate() {
+    const L = state.firstLate;
+    if (!L || L.chat !== chatKey() || L.key !== firstHoldKey() || !firstReady()) { state.firstLate = null; renderBar(); return; }
+    if (firstBusy()) return;
+    state.firstLate = null;
+    fireFirst(true);
+}
+// ✕ on the note: no text-first at this spot until I send something (like a try that made no reply).
+function skipLate() {
+    state.firstHold = firstHoldKey();
+    state.firstLate = null;
+    renderBar();
+    syncFirst();
+}
+function pickTopic() {
+    const s = settings().firstTopic;
+    if (s === 'mix') return Math.random() < 0.5 ? 'new' : 'same';
+    return s;
+}
+// Minutes between two messages' send times, or since one (null when a time is missing).
+function minsBetween(a, b) {
+    const x = dayOf(a);
+    const y = dayOf(b);
+    return x && y ? (y.valueOf() - x.valueOf()) / 60000 : null;
+}
+function sinceMins(msg) {
+    const x = dayOf(msg);
+    return x ? (Date.now() - x.valueOf()) / 60000 : null;
+}
+// For the AI (English): "about 40 minutes", "about 7 hours", "about 2 days".
+function aboutTime(mins) {
+    if (mins < 90) return `about ${Math.max(1, Math.round(mins))} minutes`;
+    if (mins < 36 * 60) return `about ${Math.round(mins / 60)} hours`;
+    return `about ${Math.round(mins / 1440)} days`;
+}
+// On screen: "40 min later", "3 hours later", "2 days later".
+function gapText(mins) {
+    if (mins < 60) return t('gapMin', { n: Math.floor(mins) });
+    if (mins < 1440) { const n = Math.floor(mins / 60); return t(n === 1 ? 'gapHour1' : 'gapHour', { n }); }
+    const n = Math.floor(mins / 1440);
+    return t(n === 1 ? 'gapDay1' : 'gapDay', { n });
 }
 function firstBusy() {
     return isGenerating() || state.flushing || state.ownGen || !!state.timer || !!state.pendingFire
         || state.queue.length > 0 || !!(textarea()?.value || '').trim();
 }
-async function fireFirst() {
-    const chat = state.firstChat;
-    const target = state.firstTarget;
+async function fireFirst(late = false) {
+    const chat = late ? chatKey() : state.firstChat;
+    const target = late ? 'late' : state.firstTarget;
+    const plannedEnd = state.firstEnd;
     state.firstTimer = null;
     if (chat !== chatKey() || !firstReady()) { clearFirst(); return; }
     if (firstBusy()) {
+        if (late) return;
         // Typing, a reply, or another extension's generation: look again a little later.
-        state.firstTimer = setTimeout(fireFirst, FIRST_RETRY_MS);
+        state.firstTimer = setTimeout(() => fireFirst(), FIRST_RETRY_MS);
         state.firstEnd = Date.now() + FIRST_RETRY_MS;
         updateFirstButton();
         return;
+    }
+    // The wait ended long after it should have (the phone slept): ask with the note rather than send on its own.
+    if (!late && settings().firstLate === 'ask' && plannedEnd && Date.now() - plannedEnd > FIRST_LATE_SLACK_MS) {
+        const key = firstHoldKey();
+        if (state.firstLateGone !== key) { askLate(key); return; }
     }
     clearFirst();
     const c = ctx();
@@ -725,7 +805,8 @@ async function fireFirst() {
     // The reply it follows stays shown while the new one is written (not hidden as the one being made).
     const keep = c.chat.length - 1;
     // last: checked again right before the request (the room or the chat may change while SillyTavern gets ready).
-    state.firstGen = { mins: firstWaitMins(n), nr: noReplyKind(last), n, pace: settings().firstPace, swipe: false, chat, target, keep, last, typed: '', cleared: false, restored: false, cancel: false };
+    const gone = late ? sinceMins(last) : null;
+    state.firstGen = { mins: firstWaitMins(n), late: gone && gone > 0 ? gone : null, topic: pickTopic(), nr: noReplyKind(last), n, pace: settings().firstPace, swipe: false, chat, target, keep, last, typed: '', cleared: false, restored: false, cancel: false };
     const gen = state.firstGen;
     document.querySelector(`#chat .mes[mesid="${keep}"]`)?.classList.add('dt-keep');
     state.ownGen = true;
@@ -877,7 +958,10 @@ function onGenerationStarted(type, _opts, dryRun) {
             if (last && !last.is_user && msgFirst(last)) {
                 const before = chat[chat.length - 2];
                 const n = firstStreak(chat.length - 1);
-                state.firstGen = { mins: firstWaitMins(n), nr: before && !before.is_user ? noReplyKind(before) : null, n, pace: settings().firstPace, swipe: true, chat: chatKey() };
+                const mins = firstWaitMins(n);
+                // A text-first that came long after the quiet time (taken from the note) is redone with the same real gap.
+                const gap = before ? minsBetween(before, last) : null;
+                state.firstGen = { mins, late: gap !== null && gap > mins + 5 ? gap : null, topic: pickTopic(), nr: before && !before.is_user ? noReplyKind(before) : null, n, pace: settings().firstPace, swipe: true, chat: chatKey() };
                 applyPrompt();
             }
         }
@@ -1464,6 +1548,10 @@ function refreshParts(inSeg) {
             } else {
                 const d = dayOf(chat[id]);
                 if (d && dayKey(dayOf(chat[prev])) !== dayKey(d)) label = dayLabel(d);
+                // a long gap between two messages: "3 hours later" (real time only, screen only)
+                const gapMin = settings().gapLine;
+                const gap = gapMin > 0 ? minsBetween(chat[prev], chat[id]) : null;
+                if (gap !== null && gap >= gapMin) label = [label, gapText(gap)].filter(Boolean).join(' · ');
             }
         }
         let line = el.querySelector(':scope > .dt-day');
@@ -2021,6 +2109,18 @@ function renderAlert(bar, alert) {
     row.append(pill, x);
     bar.append(row);
 }
+// "They texted you · Get it": the quiet time passed while the chat was closed (or the phone slept).
+function renderLate(bar) {
+    const row = h('div', { class: 'dt-barrow' });
+    const name = ctx().name2 || '…';
+    const pill = h('button', { class: 'dt-pill dt-alert dt-late', type: 'button', onclick: receiveLate },
+        h('span', { class: 'dt-alert-emo', 'aria-hidden': 'true', text: '📱' }),
+        h('span', { class: 'dt-status', text: t('lateText', { name }) }),
+        h('b', { class: 'dt-alert-go', text: t('lateGo') }));
+    const x = h('button', { class: 'dt-alert-x', type: 'button', 'aria-label': t('lateClose'), title: t('lateClose'), onclick: skipLate }, '✕');
+    row.append(pill, x);
+    bar.append(row);
+}
 // Hide the [text start] line on screen (display only). A line that is only the mark is hidden as a whole;
 // a mark at the end of other text is wrapped and hidden.
 function hideAlertMarks() {
@@ -2129,6 +2229,8 @@ function renderBar() {
         q.append(h('div', { class: 'dt-note', text: t('queuedNote') }));
         bar.append(q);
     }
+
+    if (state.firstLate && state.firstLate.chat === chatKey() && isTexting() && !isGenerating()) renderLate(bar);
 
     const row = h('div', { class: 'dt-barrow' });
     const generating = isGenerating() && document.body.classList.contains('dt-gen');
@@ -2271,15 +2373,17 @@ function setSetting(key, val) {
     if (key === 'waitSec') val = Math.min(30, Math.max(3, Number(val) || 8));
     if (key === 'firstMin') val = firstMinutes(val);
     if (key === 'firstMax') val = Math.min(FIRST_COUNT_MAX, Math.max(1, Math.round(Number(val)) || 1));
+    if (key === 'gapLine') val = GAP_STEPS.includes(Number(val)) ? Number(val) : 60;
     s[key] = val;
     save();
     if (key === 'style') { applyPrompt(); scanChat(true); }
     if (key === 'replyLen') applyPrompt();
     if (key === 'askNoInfo' || key === 'textAlert') applyPrompt();
     if (['scheme', 'showMyAvatar', 'plainBg', 'hideThinking', 'swipeShow', 'avatarSpot', 'tail', 'infoView'].includes(key)) { applyLook(); scanChat(true); }
-    if (key === 'clock' || key === 'panels' || key === 'firstTag' || key === 'firstAvatar') scanChat(true);
+    if (key === 'clock' || key === 'panels' || key === 'firstTag' || key === 'firstAvatar' || key === 'gapLine') scanChat(true);
     if (key === 'firstText') state.firstHold = null;
-    if (['firstText', 'firstMin', 'firstMax', 'firstPace'].includes(key)) syncFirst(true);
+    if (key === 'firstLate') state.firstLateGone = '';
+    if (['firstText', 'firstMin', 'firstMax', 'firstPace', 'firstLate'].includes(key)) syncFirst(true);
     if (key === 'replyMode' && val === 'manual') clearTimer();
     if (key === 'toggleSpot') ensureToggle();
     renderAll();
@@ -2403,7 +2507,11 @@ function buildModalBody() {
     const firstPace = line(t('firstPaceName'), null, seg('firstPace', [['slow', t('firstPaceSlow')], ['same', t('firstPaceSame')], ['fast', t('firstPaceFast')]]));
     const firstAv = line(t('firstAvatarName'), null, seg('firstAvatar', [['show', t('firstAvShow')], ['hide', t('firstAvHide')]]));
     const firstTagLine = line(t('firstTagName'), t('firstTagNote'), onOff('firstTag'));
-    if (!s.firstText) [firstWait, firstCount, firstPace, firstAv, firstTagLine].forEach(el => el.classList.add('dt-dim'));
+    const firstTopic = line(t('firstTopicName'), t('firstTopicNote'), seg('firstTopic', [['same', t('firstTopicSame')], ['new', t('firstTopicNew')], ['mix', t('firstTopicMix')]]));
+    const firstLate = line(t('firstLateName'), t('firstLateNote'), seg('firstLate', [['ask', t('firstLateAsk')], ['wait', t('firstLateWait')]]));
+    const gapLine = line(t('gapName'), t('gapNote'), seg('gapLine', [[0, t('off')], [30, t('minUnit', { n: 30 })], [60, t('hourUnit', { n: 1 })], [180, t('hourUnit', { n: 3 })]]));
+    if (s.clock === 'story') gapLine.classList.add('dt-dim');
+    if (!s.firstText) [firstWait, firstCount, firstPace, firstTopic, firstLate, firstAv, firstTagLine].forEach(el => el.classList.add('dt-dim'));
     else if (s.firstMax < 2) firstPace.classList.add('dt-dim');
 
     return [
@@ -2415,11 +2523,14 @@ function buildModalBody() {
             line(t('lenName'), cp.len ? charNote(t('charLenNote', { name: who, len: lenLabel(cp.len) })) : null, seg('replyLen', [['short', t('lenShortShort')], ['moment', t('lenMomentShort')], ['preset', t('lenPresetShort')]])),
             section(t('timingName'), null, seg('replyMode', [['auto', t('timingAuto')], ['manual', t('timingManual')]]), waitRow),
             line(t('clockName'), null, seg('clock', [['real', t('clockReal')], ['story', t('clockStoryShort')]])),
+            gapLine,
             line(t('askNoInfoShort'), null, seg('askNoInfo', [[false, t('off')], [true, t('on')]])),
             line(t('firstName'), t('firstNote'), firstSw),
             firstWait,
             firstCount,
             firstPace,
+            firstTopic,
+            firstLate,
             firstAv,
             firstTagLine,
             h('div', { class: 'dt-sec dt-sec-row' },
@@ -2660,15 +2771,20 @@ function buildPanel() {
         h('small', { class: 'dt-pdesc', text: t('waitDesc') }),
         row(t('clockName'), select('clock', [['real', t('clockReal')], ['story', t('clockStory')]])),
         h('small', { class: 'dt-pdesc', text: t('clockDesc') }),
+        row(t('gapName'), select('gapLine', [[0, t('off')], [30, t('minUnit', { n: 30 })], [60, t('hourUnit', { n: 1 })], [180, t('hourUnit', { n: 3 })]])),
+        h('small', { class: 'dt-pdesc', text: t('gapDesc') }),
         noInfoBox(),
         h('small', { class: 'dt-pdesc', text: t('askNoInfoDesc') }),
         boolBox('firstText', t('firstName')),
         row(t('firstMinName'), firstMin),
         row(t('firstMaxName'), select('firstMax', [[1, t('timesUnit', { n: 1 })], [2, t('timesUnit', { n: 2 })], [3, t('timesUnit', { n: 3 })]])),
         row(t('firstPaceName'), select('firstPace', [['slow', t('firstPaceSlowLong')], ['same', t('firstPaceSame')], ['fast', t('firstPaceFastLong')]])),
+        row(t('firstTopicName'), select('firstTopic', [['same', t('firstTopicSameLong')], ['new', t('firstTopicNewLong')], ['mix', t('firstTopicMixLong')]])),
+        row(t('firstLateName'), select('firstLate', [['ask', t('firstLateAskLong')], ['wait', t('firstLateWaitLong')]])),
         row(t('firstAvatarName'), select('firstAvatar', [['show', t('firstAvatarShow')], ['hide', t('firstAvatarHide')]])),
         boolBox('firstTag', t('firstTagName')),
         h('small', { class: 'dt-pdesc', text: t('firstDesc') }),
+        h('small', { class: 'dt-pdesc', text: t('firstDesc2') }),
         row(t('paceName'), select('pace', [['slow', t('paceSlow')], ['normal', t('paceNormal')], ['fast', t('paceFast')]])),
         promptBox('talk', t('promptTalkName')),
         promptBox('action', t('promptActionName')),
@@ -2801,7 +2917,13 @@ async function init() {
     }
     textarea()?.addEventListener('keydown', onKeyDown, true);
     textarea()?.addEventListener('input', (e) => {
-        if (state.firstTimer) syncFirst(true); // typing restarts the text-first wait
+        // Typing puts the "they texted you" note away (it waits as usual from here) and restarts the text-first wait.
+        if (state.firstLate && (textarea()?.value || '').trim()) {
+            state.firstLateGone = state.firstLate.key;
+            state.firstLate = null;
+            renderBar();
+            syncFirst(true);
+        } else if (state.firstTimer) syncFirst(true);
         // Typed while a text-first gets ready: keep it (SillyTavern takes and clears the box before the request).
         // Its own clear is not trusted input; after it, new typing stays in the box and is not ours to put back.
         const g = state.firstGen;
