@@ -2854,6 +2854,7 @@ async function onChatChanged() {
     state.queueChat = null;
     restorePendingForChat();
     state.alertGone = '';
+    state.firstLateGone = ''; // opening the chat again asks again if the time has passed
     // Entering a room that had a mode on turns it back on.
     const mode = roomMode();
     if (mode) await turnOn({ fromRoom: true, mode });
