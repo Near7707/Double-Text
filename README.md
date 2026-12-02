@@ -22,6 +22,7 @@ Messenger-style chat for SillyTavern. In the middle of your story, text the char
 - **This character**: in a 1:1 chat, a character can have its own tempo (fast / normal / slow: bubble pace, and half or twice the text-first wait) and reply length. Saved in the character card's extension data, so it follows a rename, copies with a duplicate and goes with an exported card.
 - **Text-first (off by default, 📱 only)**: if you send nothing for a while after their reply (1–180 minutes, default 5), the character texts you first. By default once until you reply; you can allow up to 3 in a row, with each later wait longer, the same, or shorter (the AI is told). If they had left you on read, they know it. A small **Text-first** button in the bar above the input turns it on or off and shows the minutes left. Works only while the page is open. **What it is about**: carry on, something new from their own day, or a mix (default). **Opened later**: if the quiet time already passed while the chat was closed, a **"They texted you · Get it"** note shows instead and the text is made only when you tap it (only then is the AI told how much real time passed).
 - **Time gap line**: a thin "3 hours later" line where a message came after a long gap (default 1 hour or more; off / 30 min / 1 h / 3 h). On screen only, with Date & time: Real time.
+- **Real-time chats (📱 only)**: set **This chat's time** to Real time and, with every reply, the AI is told the weekday and time now (never the year), and how long it was since the message before when that is 30 minutes or more. The story then moves with the real clock. Each chat remembers it.
 
 Bubbles are display only. The saved chat text is never changed, so turning the extension off or removing it leaves your chat as it was.
 
@@ -45,6 +46,7 @@ https://github.com/Near7707/Double-Text
 | Setting | What it does |
 |---|---|
 | This chat's mode | Off / 💬 Short chat / 📱 Texting. Saved per chat. |
+| This chat's time | Story (default) / Real time (📱 only). Saved per chat, kept while texting is off. |
 | "A text came" note | Off by default. Only while both modes are off. |
 | Their replies | Talk only / Talk + short actions |
 | Reply length | Short / Auto / Follow the preset |
@@ -81,6 +83,7 @@ https://github.com/Near7707/Double-Text
 - Text-first can only send while SillyTavern is open. If your phone is locked or in another app (or your PC sleeps), it can't send then; it usually comes when you come back, if the time has passed (only one, even if more were due). Typing in the input box starts the wait again. It does not happen in group chats, in short chat, while a reply or another extension's generation is running, or while text sits in the input box. Each text-first message is one AI reply and costs like one. A new swipe or regenerate of it is made as text-first again.
 - With "Opened later: Ask", a text-first whose time came while the chat was closed or the phone slept waits for you to tap **Get it**. Typing puts the note away and the wait starts over; ✕ skips text-first until you send something. Getting it tells the AI that hours passed, so the character and any info-block clock move on with it; to carry on the scene as it was, just ignore the note and send.
 - The time gap line uses real send times only. The AI is not told about it, so the story's own clock does not jump when you come back later and continue.
+- In a Real-time chat, the AI is told the real time on every reply, so the story's clock (and any info-block time) can jump forward once when you turn it on, and moves on when you come back hours later. The weekday and time go to your AI service with each request, only in chats set to Real time. Your device's clock and time zone are used. The time gap line shows there even with Date & time: From info blocks.
 
 ## About cost
 
@@ -132,6 +135,7 @@ See [LICENSE](LICENSE).
 - **이 캐릭터**: 1:1 채팅에서 캐릭터마다 템포(빠름·보통·느림: 말풍선 간격, 선톡 대기 절반·두 배)와 답 길이를 따로 정할 수 있어요. 캐릭터 카드의 확장 칸에 저장돼서 이름을 바꿔도 따라가고, 복제하면 같이 복사되고, 카드를 내보내면 같이 나가요.
 - **선톡 받기(기본 꺼짐, 📱만)**: 상대 답 뒤로 한동안 내가 아무것도 안 보내면(1~180분, 기본 5분) 캐릭터가 먼저 문자해요. 기본은 내가 답할 때까지 한 번만이고, 최대 3번까지 늘릴 수 있어요. 두 번째부터는 기다리는 시간을 늘리거나·그대로·줄일 수 있고 AI도 그걸 알아요. 읽씹했던 뒤라면 그 맥락도 이어 가요. 입력칸 위 막대의 **선톡** 버튼으로 바로 켜고 끄고, 남은 분도 볼 수 있어요. 화면이 열려 있을 때만 돼요. **선톡 내용**은 이어서 / 새 이야기(캐릭터의 하루에서) / 섞어서(기본) 중에 골라요. **늦게 열었을 때**: 방을 닫아 둔 사이 조용한 시간이 이미 지났으면 **"문자가 와 있어요 · 받기"** 알약이 뜨고, 받기를 누를 때만 만들어요(이때만 실제로 얼마나 지났는지 AI에게 알려요).
 - **시간 줄**: 오래 비었다가 메시지가 오간 곳에 "3시간 뒤" 같은 얇은 줄이 생겨요(기본 1시간 이상, 끔·30분·1시간·3시간). 화면에만 보이고, 날짜·시간이 "실제 시간"일 때만 나와요.
+- **실시간 방(📱만)**: ⚙의 **이 방 시간**을 실시간으로 두면, 답할 때마다 AI에게 지금 요일·시각(연도는 빼고)과, 앞 메시지에서 30분 넘게 지났으면 흐른 시간을 알려요. 이야기가 실제 시계에 맞춰 흘러가요. 방마다 기억해요.
 
 말풍선은 화면에서만 나눠요. 저장된 채팅 글은 고치지 않아서, 확장을 끄거나 지워도 채팅은 그대로예요.
 
@@ -171,6 +175,7 @@ https://github.com/Near7707/Double-Text
 - 빠른 설정의 "조용한 시간"은 3·5·10·30분 버튼을 누르거나 옆 칸에 1~180 사이 숫자를 직접 넣어요. "최대 횟수"는 1·2·3번(기본 1번), "다음 선톡"은 느긋하게(두 배씩 길게)·그대로·조급하게(반씩 짧게, 최소 1분)예요. "선톡 프사·이름"은 보이기(기본, 프사·이름부터 새로)·숨기기(위 말풍선에 이어 붙임, 앞 메시지 시간은 남음)예요. "선톡" 표시를 켜면 선톡 말풍선 위에 작은 글자가 붙어요(기본 꺼짐).
 - "늦게 열었을 때: 알약으로 묻기"면, 방을 닫아 뒀거나 폰이 잠든 사이 선톡 시간이 된 경우 알약의 **받기**를 눌러야 와요. 글을 치면 알약이 사라지고 처음부터 다시 세요. ✕를 누르면 내가 보낼 때까지 선톡이 쉬어요. 받기를 누르면 AI가 몇 시간 지난 걸 알아서 캐릭터 반응과 인포블럭 시간도 그만큼 흘러가요. 장면을 그대로 이어 가고 싶으면 알약을 무시하고 보내면 돼요.
 - 시간 줄은 실제 보낸 시각으로만 계산하고 AI에게는 알리지 않아요. 그래서 나중에 돌아와 이어 써도 이야기 속 시간이 갑자기 넘어가지 않아요.
+- 실시간 방은 답마다 AI에게 실제 시각을 알려서, 켜는 순간 이야기 속 시간(인포블럭 시간도)이 한 번 크게 넘어갈 수 있고, 몇 시간 뒤 돌아오면 그만큼 흘러가요. 요일·시각은 요청마다 AI 서비스로 가요(실시간으로 둔 방만). 기기의 시계와 시간대를 써요. 실시간 방에서는 날짜·시간이 "인포블럭에서"여도 시간 줄이 보여요.
 - 메시지를 붙잡아 두는 동안에도 실리태번은 "생성 시작" 알림을 보내요. 그 알림에 반응하는 다른 확장은 답 없는 시작을 받을 수 있어요.
 - 메시지 줄 자체에 붙은 테마 장식은 메시지 상자 안에서 숨겨요. 다른 확장이 같은 방식으로 메시지 줄에 그린 것도 상자 안에서는 같이 숨겨질 수 있어요.
 - 답장 중에 기다리는 메시지는 보낼 때까지 이 브라우저에 보관돼요. 채팅방을 나갔다 돌아오면 입력칸으로 돌려놔요.
