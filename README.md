@@ -104,7 +104,7 @@ https://github.com/Near7707/Double-Text
 - Your own message is marked when you send it and saved with the chat's next save (usually when the reply arrives).
 - A chat's mode is saved the same way: with SillyTavern's next save of that chat (when you send a message or a reply arrives). If you switch the mode and then reload or leave without sending anything, the chat keeps its earlier mode.
 - Your emoji reactions are kept in the message's extra data (per swipe for replies) and the chat is saved right away, using SillyTavern's own save, only after checking it is still the same, fully opened chat. While a reply is being written, or in a group chat, they are saved with SillyTavern's next save instead. If SillyTavern saves at the very same moment, a message sent in that instant may be saved a moment later than usual.
-- The character's reaction is a `[react: …]` mark at the start of its reply. It is hidden in the messenger view but stays in the saved text, so it shows in other views and the AI sees it in the history. If you edit a bubble you reacted to so its text changes, that reaction is no longer shown. Messages from chats before 0.1.16 that have no texting mark cannot get reactions.
+- The character's reaction is a `[react: …]` mark at the start of its reply. It is hidden in the messenger view but stays in the saved text, so it shows in other views and the AI sees it in the history. If you edit a message after reacting to it, your reactions on it are no longer shown (a translation view does not count as an edit). Messages from chats before 0.1.16 that have no texting mark cannot get reactions.
 - 0.1.16 removed the *Situation* setting; 0.1.20 brought the old "keep the scene" way back as 💬 Short chat. Short-chat messages from before 0.1.16 had no mode mark, so they show as texting boxes.
 - Right after you turn short chat or texting off, recent history is short chat lines, so the next one or two RP replies may come out shorter than usual.
 - Messages waiting during a reply are remembered by the chat's name. If you rename the chat before they are sent, they are not put back in the input box.
@@ -181,7 +181,7 @@ https://github.com/Near7707/Double-Text
 - "늦게 열었을 때: 알약으로 묻기"면, 방을 닫아 뒀거나 폰이 잠든 사이 선톡 시간이 된 경우 알약의 **받기**를 눌러야 와요. 글을 치면 알약이 사라지고 처음부터 다시 세요. ✕를 누르면 내가 보낼 때까지 선톡이 쉬어요. 받기를 누르면 AI가 몇 시간 지난 걸 알아서 캐릭터 반응과 인포블럭 시간도 그만큼 흘러가요. 장면을 그대로 이어 가고 싶으면 알약을 무시하고 보내면 돼요.
 - 시간 줄은 실제 보낸 시각으로만 계산하고 AI에게는 알리지 않아요. 그래서 나중에 돌아와 이어 써도 이야기 속 시간이 갑자기 넘어가지 않아요.
 - 내 이모지 반응은 메시지의 확장 데이터에 저장되고(답은 스와이프마다 따로), 같은 방이 다 열려 있는지 확인한 뒤 실리태번 저장 기능으로 바로 저장돼요. 답을 쓰는 중이거나 그룹 채팅이면 실리태번이 다음에 저장할 때 같이 저장돼요. 실리태번이 똑같은 순간에 저장하면, 그 순간 보낸 메시지가 평소보다 조금 늦게 저장될 수 있어요.
-- 캐릭터 반응은 답 맨 앞의 `[react: …]` 표시예요. 메신저 화면에선 숨기지만 저장된 글에는 남아서, 다른 화면에선 보이고 AI도 기록에서 봐요. 반응을 단 말풍선을 고쳐서 글이 바뀌면 그 반응은 안 보여요. 0.1.16 전 채팅에서 문자 표시가 없는 메시지에는 반응을 달 수 없어요.
+- 캐릭터 반응은 답 맨 앞의 `[react: …]` 표시예요. 메신저 화면에선 숨기지만 저장된 글에는 남아서, 다른 화면에선 보이고 AI도 기록에서 봐요. 반응을 단 뒤 그 메시지를 고치면 내 반응은 안 보여요(번역 화면으로 바뀌는 건 고친 걸로 안 쳐요). 0.1.16 전 채팅에서 문자 표시가 없는 메시지에는 반응을 달 수 없어요.
 - 실시간 방은 답마다 AI에게 실제 시각을 알려서, 켜는 순간 이야기 속 시간(인포블럭 시간도)이 한 번 크게 넘어갈 수 있고, 몇 시간 뒤 돌아오면 그만큼 흘러가요. 요일·시각은 요청마다 AI 서비스로 가요(실시간으로 둔 방만). 기기의 시계와 시간대를 써요. 실시간 방에서는 날짜·시간이 "인포블럭에서"여도 시간 줄이 보여요.
 - 메시지를 붙잡아 두는 동안에도 실리태번은 "생성 시작" 알림을 보내요. 그 알림에 반응하는 다른 확장은 답 없는 시작을 받을 수 있어요.
 - 메시지 줄 자체에 붙은 테마 장식은 메시지 상자 안에서 숨겨요. 다른 확장이 같은 방식으로 메시지 줄에 그린 것도 상자 안에서는 같이 숨겨질 수 있어요.

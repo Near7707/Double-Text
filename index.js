@@ -3,7 +3,7 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.40';
+const VERSION = '0.1.41';
 const GROUPS_KEY = 'double_text_groups_v1';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
@@ -77,7 +77,7 @@ const REACTS = ['❤️', '😂', '😮', '😢', '😡', '👍'];
 const REACT_RE = /\[\s*react\s*:\s*([^\]\n]{1,16}?)\s*\]/i;
 const REACT_RE_G = /\[\s*react\s*:\s*[^\]\n]{1,16}?\s*\]/gi;
 const REACT_EMOJI_RE = /^[^\p{L}\p{N}\s]{1,12}$/u;
-const REACT_KEEP = 40; // characters of the bubble kept with my reaction (to tell the AI, and to notice an edit)
+const REACT_KEEP = 40; // characters of the bubble (as shown) kept with my reaction, to tell the AI which one
 const REACT_LINES = {
     some: '[Like in a messaging app, {{char}} can react to {{user}}\'s last message with a single emoji. To do so, begin the reply with [react: X], where X is that one emoji, then write the reply as usual. Do this only now and then, when {{char}} would really react; most replies have no reaction.]',
     often: '[Like in a messaging app, {{char}} can react to {{user}}\'s last message with a single emoji. To do so, begin the reply with [react: X], where X is that one emoji, then write the reply as usual. {{char}} reacts fairly often, whenever a reaction comes naturally, but not to every message.]',
@@ -1484,6 +1484,13 @@ function myReacts(msg) {
     return re && typeof re === 'object' ? re : null;
 }
 const normText = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+// A short fingerprint of the saved text: an edit changes it, a display-only change (a translation view) does not.
+function textMark(s) {
+    let x = 5381;
+    const str = String(s || '');
+    for (let i = 0; i < str.length; i++) x = ((x * 33) ^ str.charCodeAt(i)) >>> 0;
+    return x.toString(36);
+}
 function bubbleText(bubble) {
     let s = '';
     for (const n of bubble.childNodes) {
@@ -1540,8 +1547,8 @@ function paintReactsFor(mesEl, msg, charEmoji) {
     bubbles.forEach((b, idx) => {
         const want = [];
         const r = mine?.[b.dataset.bi];
-        // My reaction stays with the bubble it was put on; if the text there changed (an edit), it is not shown.
-        if (r?.e && (!r.k || bubbleText(b).startsWith(normText(r.k)))) want.push(['mine', r.e]);
+        // My reaction stays with the bubble it was put on; if the message was edited since, it is not shown.
+        if (r?.e && (!r.m || r.m === textMark(msg.mes))) want.push(['mine', r.e]);
         if (charEmoji && idx === bubbles.length - 1) want.push(['char', charEmoji]);
         const sig = want.map(w => w.join(':')).join('|');
         let box = b.querySelector(':scope > .dt-reacts');
@@ -1615,7 +1622,7 @@ function setReact(key, id, msgObj, bi, e, text) {
     if (!mark || typeof mark !== 'object') return;
     const re = { ...(myReacts(msg) || {}) };
     if (re[bi]?.e === e) delete re[bi];
-    else re[bi] = { e, k: text.slice(0, REACT_KEEP) };
+    else re[bi] = { e, k: text.slice(0, REACT_KEEP), m: textMark(msg.mes) };
     if (Object.keys(re).length) mark.re = re; else delete mark.re;
     // A reply keeps it per swipe (SillyTavern copies extra into the swipe when you swipe away; this keeps both in step).
     const info = !msg.is_user && Array.isArray(msg.swipe_info) ? msg.swipe_info[Number(msg.swipe_id) || 0] : null;
