@@ -3,7 +3,7 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.39';
+const VERSION = '0.1.40';
 const GROUPS_KEY = 'double_text_groups_v1';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
@@ -71,6 +71,19 @@ const LENGTH_SHORT_LINE = '[Keep it short, like real messaging: at most 3 short 
 
 const NO_INFO_LINE = '[Do not add status blocks, info panels, or any other extra sections. Only the text messages.]';
 
+// Emoji reactions (0.1.40). Mine are kept on the message (extra.double_text.re, per swipe for replies);
+// the character's come from a [react: …] mark in its reply's own text and are never saved separately.
+const REACTS = ['❤️', '😂', '😮', '😢', '😡', '👍'];
+const REACT_RE = /\[\s*react\s*:\s*([^\]\n]{1,16}?)\s*\]/i;
+const REACT_RE_G = /\[\s*react\s*:\s*[^\]\n]{1,16}?\s*\]/gi;
+const REACT_EMOJI_RE = /^[^\p{L}\p{N}\s]{1,12}$/u;
+const REACT_KEEP = 40; // characters of the bubble kept with my reaction (to tell the AI, and to notice an edit)
+const REACT_LINES = {
+    some: '[Like in a messaging app, {{char}} can react to {{user}}\'s last message with a single emoji. To do so, begin the reply with [react: X], where X is that one emoji, then write the reply as usual. Do this only now and then, when {{char}} would really react; most replies have no reaction.]',
+    often: '[Like in a messaging app, {{char}} can react to {{user}}\'s last message with a single emoji. To do so, begin the reply with [react: X], where X is that one emoji, then write the reply as usual. {{char}} reacts fairly often, whenever a reaction comes naturally, but not to every message.]',
+};
+const REACTED_LINE = '[Before this, {{user}} reacted to {{char}}\'s earlier texts: {list}. {{char}} may notice this in their own way, only where it matters.]';
+
 const DEFAULTS = {
     v: SETTINGS_VERSION,
     lang: 'auto',
@@ -100,6 +113,7 @@ const DEFAULTS = {
     hideThinking: true,
     swipeShow: 'tidy',
     panels: 'show',
+    reactChar: 'some', // the character's own emoji reactions: 'off', 'some', 'often'
     infoView: 'fold', // info blocks: 'fold' (📋 Info line), 'hide' (a small mark by the time), 'show' (open)
     toggleSpot: 'right',
     queueHintSeen: false,
@@ -154,6 +168,11 @@ const state = {
     firstLateGone: '', // the spot (firstHoldKey) where typing put the note away: wait as usual there
     crossed: new WeakSet(), // my messages sent from the line-up after a reply (page memory only)
     crossN: 0, // how many of them open the messages this reply answers
+    reacted: '', // my reactions on the replies this reply answers, told to the AI (set per generation)
+    picker: null, // {box, bubble, close} while the reaction row is open
+    lastTap: null, // {bubble, at}: a touch tap on a bubble, for a double tap
+    lastTouch: 0,
+    lastTapWasOpen: false,
 };
 
 const ctx = () => globalThis.SillyTavern.getContext();
@@ -177,6 +196,7 @@ function settings() {
     if (!['fold', 'hide', 'show'].includes(s.infoView)) s.infoView = 'fold';
     if (!['same', 'new', 'mix'].includes(s.firstTopic)) s.firstTopic = 'mix';
     if (!['ask', 'wait'].includes(s.firstLate)) s.firstLate = 'ask';
+    if (!['off', 'some', 'often'].includes(s.reactChar)) s.reactChar = 'some';
     s.gapLine = GAP_STEPS.includes(Number(s.gapLine)) ? Number(s.gapLine) : 60;
     if (!['short', 'moment', 'preset'].includes(s.replyLen)) s.replyLen = 'short';
     // v1 -> v2: preset switching became optional; an unfinished choice falls back to "no change".
@@ -223,6 +243,7 @@ const SVG_CHAT = '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" 
 const SVG_GEAR = '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
 const SVG_NOTE = '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6v3H9z"/><path d="M9 12h6M9 16h4"/></svg>';
 const SVG_CLOCK = '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2"/><path d="M5 4 3 6M19 4l2 2"/></svg>';
+const SVG_SMILE = '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5c1 1.3 2.2 2 3.5 2s2.5-.7 3.5-2"/><path d="M9 9.5h.01M15 9.5h.01"/></svg>';
 function svgEl(tag, cls, svg, attrs = {}) {
     const el = h(tag, { class: cls, ...attrs });
     el.innerHTML = svg; // fixed markup from this file, no user text
@@ -389,6 +410,9 @@ function applyPrompt() {
     if (text && state.shortHint) text += `\n${SHORT_HINT}`;
     if (text && state.allowSkip) text += `\n${NO_REPLY_LINE}`;
     if (text && state.crossN > 0) text += `\n${CROSSED_LINE.replace('{n}', String(state.crossN))}`;
+    if (text && state.mode === 'text' && state.reacted) text += `\n${REACTED_LINE.replace('{list}', state.reacted)}`;
+    // The character reacts to my newest message: not in a text it sends first (there is no new message of mine).
+    if (text && state.mode === 'text' && !state.firstGen && REACT_LINES[s.reactChar]) text += `\n${REACT_LINES[s.reactChar]}`;
     if (text && realtimeOn()) {
         text += `\n${REALTIME_LINE.replace('{now}', nowText())}`;
         // Text-first lines already say how long it has been; other replies get the gap before the newest message.
@@ -1032,7 +1056,8 @@ function onGenerationStarted(type, _opts, dryRun) {
     // Real-time chats: the time is read now, right before SillyTavern builds the request.
     const rt = realtimeOn();
     if (rt) state.rtGap = realtimeGap(type);
-    if (rt || hint !== state.shortHint || cross !== state.crossN || skipOff) { state.shortHint = hint; state.crossN = cross; applyPrompt(); }
+    const reacted = reply && isTexting() ? reactedText(type) : '';
+    if (rt || hint !== state.shortHint || cross !== state.crossN || skipOff || reacted !== state.reacted) { state.shortHint = hint; state.crossN = cross; state.reacted = reacted; applyPrompt(); }
     if (type === 'quiet') return;
     state.sentFlag = false;
     if (type !== 'impersonate') {
@@ -1264,7 +1289,7 @@ const MEDIA_SEL = 'img, video, audio, svg, canvas, iframe, picture, object, embe
 const UNSEEN_TAGS = new Set(['STYLE', 'SCRIPT', 'TEMPLATE', 'LINK', 'META', 'NOSCRIPT']);
 function hasVisible(n) {
     if (n.nodeType === 3) return !!n.textContent.trim() && !ALERT_LINE_RE.test(n.textContent.trim());
-    if (n.nodeType === 1 && n.classList.contains('dt-alert-mark')) return false;
+    if (n.nodeType === 1 && (n.classList.contains('dt-alert-mark') || n.classList.contains('dt-react-tag'))) return false;
     if (n.nodeType !== 1 || UNSEEN_TAGS.has(n.tagName) || n.tagName === 'BR' || n.tagName === 'HR') return false;
     if (n.matches(MEDIA_SEL) || n.matches(WIDGET_SEL)) return true;
     for (const k of n.childNodes) if (hasVisible(k)) return true;
@@ -1381,7 +1406,7 @@ function lastNoReply() {
 function queuePaint() {
     if (state.paintQueued) return;
     state.paintQueued = true;
-    requestAnimationFrame(() => { state.paintQueued = false; paintNoReply(); hideAlertMarks(); });
+    requestAnimationFrame(() => { state.paintQueued = false; paintNoReply(); hideAlertMarks(); paintReacts(); });
 }
 // Works with messenger mode on or off: on, the message is hidden; off, a small grey line stands in for it.
 function paintNoReply() {
@@ -1411,6 +1436,231 @@ function paintNoReply() {
     }
 }
 
+// ---------- emoji reactions (0.1.40) ----------
+// The [react: …] mark stays in the saved reply; on screen it is hidden inside texting parts (CSS).
+function tagReactMarks(text) {
+    for (const b of text.querySelectorAll('p, div, li, em, i, strong, b, span, code')) {
+        if (b.closest('.dt-react-tag, .dt-wrap')) continue;
+        const rest = b.textContent.replace(REACT_RE_G, '').trim();
+        if (!rest && REACT_RE.test(b.textContent) && !b.querySelector('img, video, iframe, button, input')) b.classList.add('dt-react-tag');
+    }
+    const walker = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);
+    const hits = [];
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        if (REACT_RE.test(n.textContent) && !n.parentElement?.closest('.dt-react-tag')) hits.push(n);
+    }
+    for (const n of hits) {
+        const m = n.textContent.match(REACT_RE);
+        if (!m) continue;
+        const after = n.splitText(m.index);
+        after.splitText(m[0].length);
+        const span = h('span', { class: 'dt-react-tag' });
+        after.replaceWith(span);
+        span.append(after);
+    }
+}
+// The character's reaction in a reply's own text (only replies made in texting).
+function charReactOf(msg) {
+    if (!msg || msg.is_user || msg.is_system || msgMode(msg) !== 'text') return null;
+    const m = String(msg.mes || '').match(REACT_RE);
+    const e = m ? m[1].trim() : '';
+    return e && REACT_EMOJI_RE.test(e) ? e : null;
+}
+// Which of my messages each reaction lands on: the last one right before that reply.
+function charReactMap() {
+    const chat = ctx().chat || [];
+    const map = new Map();
+    for (let i = 1; i < chat.length; i++) {
+        const e = charReactOf(chat[i]);
+        if (!e) continue;
+        let j = i - 1;
+        while (j >= 0 && chat[j]?.is_system) j--;
+        if (j >= 0 && chat[j]?.is_user) map.set(j, e);
+    }
+    return map;
+}
+function myReacts(msg) {
+    const re = msg?.extra?.[MODULE]?.re;
+    return re && typeof re === 'object' ? re : null;
+}
+const normText = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+function bubbleText(bubble) {
+    let s = '';
+    for (const n of bubble.childNodes) {
+        if (n.nodeType === 1 && (n.classList.contains('dt-reacts') || n.classList.contains('dt-react-tag'))) continue;
+        if (n.nodeType === 1) { const c = n.cloneNode(true); c.querySelectorAll('.dt-react-tag').forEach(x => x.remove()); s += ` ${c.textContent}`; } else s += n.textContent;
+    }
+    return normText(s);
+}
+// My reactions on the replies this reply answers (the replies right before my newest messages; for a text the
+// character sends first, its own latest texts), as a short list for the AI. Read each time, never "already told".
+function reactedText(type) {
+    const chat = ctx().chat || [];
+    let i = chat.length - 1;
+    if ((type === 'swipe' || type === 'regenerate') && i >= 0 && !chat[i]?.is_user) i--;
+    while (i >= 0 && (chat[i]?.is_system || chat[i]?.is_user)) i--;
+    const out = [];
+    for (; i >= 0; i--) {
+        const m = chat[i];
+        if (!m || m.is_user) break;
+        if (m.is_system) continue;
+        const re = myReacts(m);
+        if (!re) continue;
+        const keys = Object.keys(re).map(Number).filter(Number.isFinite).sort((a, b) => b - a);
+        for (const k of keys) {
+            const r = re[k];
+            if (r && typeof r.e === 'string' && r.e) out.unshift(`${r.e} on "${String(r.k || '').slice(0, REACT_KEEP)}${String(r.k || '').length >= REACT_KEEP ? '…' : ''}"`);
+        }
+    }
+    return out.slice(-6).join('; ');
+}
+function paintReacts() {
+    try {
+        const chat = ctx().chat || [];
+        const chars = charReactMap();
+        document.querySelectorAll('#chat .mes.dt-sms').forEach(el => {
+            const id = Number(el.getAttribute('mesid'));
+            paintReactsFor(el, chat[id], chars.get(id) || null);
+        });
+    } catch (e) {
+        console.error('[Double Text] reactions', e);
+    }
+}
+function paintReactsFor(mesEl, msg, charEmoji) {
+    if (!msg) return;
+    if (charEmoji === undefined) {
+        const chat = ctx().chat || [];
+        const id = Number(mesEl.getAttribute('mesid'));
+        let j = id + 1;
+        while (j < chat.length && chat[j]?.is_system) j++;
+        charEmoji = msg.is_user && chat[j] ? charReactOf(chat[j]) : null;
+    }
+    const bubbles = [...mesEl.querySelectorAll('.mes_text > .dt-wrap > .dt-row > .dt-bubble[data-bi]')];
+    const mine = myReacts(msg);
+    bubbles.forEach((b, idx) => {
+        const want = [];
+        const r = mine?.[b.dataset.bi];
+        // My reaction stays with the bubble it was put on; if the text there changed (an edit), it is not shown.
+        if (r?.e && (!r.k || bubbleText(b).startsWith(normText(r.k)))) want.push(['mine', r.e]);
+        if (charEmoji && idx === bubbles.length - 1) want.push(['char', charEmoji]);
+        const sig = want.map(w => w.join(':')).join('|');
+        let box = b.querySelector(':scope > .dt-reacts');
+        if ((box?.dataset.sig || '') === sig) return;
+        box?.remove();
+        b.classList.toggle('dt-has-react', !!want.length);
+        if (!want.length) return;
+        box = h('span', { class: 'dt-reacts', 'data-sig': sig },
+            ...want.map(([who, e]) => h('span', { class: `dt-react dt-react-${who}`, title: t(who === 'mine' ? 'reactMine' : 'reactChar'), text: e })));
+        b.append(box);
+    });
+}
+// The row of reactions above (or below) a bubble.
+function openPicker(bubble) {
+    closePicker();
+    const mesEl = bubble.closest('.mes');
+    const id = Number(mesEl?.getAttribute('mesid'));
+    const msg = ctx().chat?.[id];
+    if (!msg || msg.is_system || !msg.extra?.[MODULE] || shouldSkip(mesEl)) return;
+    const bi = bubble.dataset.bi;
+    const key = chatKey();
+    const cur = myReacts(msg)?.[bi]?.e;
+    const box = h('div', { class: 'dt-react-pick', role: 'dialog', 'aria-label': t('reactAdd') },
+        ...REACTS.map(e => h('button', {
+            type: 'button', class: e === cur ? 'dt-on' : '', 'aria-label': e, 'aria-pressed': String(e === cur),
+            onclick: () => { closePicker(); setReact(key, id, msg, bi, e, bubbleText(bubble)); },
+        }, e)));
+    document.body.append(box);
+    const r = bubble.getBoundingClientRect();
+    const bw = box.offsetWidth;
+    const bh = box.offsetHeight;
+    let top = r.top - bh - 6;
+    if (top < 8) top = r.bottom + 6;
+    let left = msg.is_user ? r.right - bw : r.left;
+    left = Math.max(8, Math.min(left, window.innerWidth - bw - 8));
+    box.style.top = `${Math.round(top)}px`;
+    box.style.left = `${Math.round(left)}px`;
+    bubble.classList.add('dt-react-target');
+    const away = (e) => { if (!box.contains(e.target)) closePicker(); };
+    const esc = (e) => { if (e.key === 'Escape') closePicker(); };
+    const chatEl = document.getElementById('chat');
+    document.addEventListener('pointerdown', away, true);
+    document.addEventListener('keydown', esc, true);
+    chatEl?.addEventListener('scroll', closePicker, { passive: true });
+    window.addEventListener('resize', closePicker);
+    state.picker = {
+        box, bubble, close: () => {
+            document.removeEventListener('pointerdown', away, true);
+            document.removeEventListener('keydown', esc, true);
+            chatEl?.removeEventListener('scroll', closePicker);
+            window.removeEventListener('resize', closePicker);
+        },
+    };
+    box.querySelector('button')?.focus({ preventScroll: true });
+}
+function closePicker() {
+    const p = state.picker;
+    if (!p) return;
+    state.picker = null;
+    p.close();
+    p.box.remove();
+    p.bubble.classList.remove('dt-react-target');
+}
+// Put my reaction on (or take it off) one bubble. Only marked messages: an old chat's unmarked message would
+// change which messages count as texting if it got a mark now.
+function setReact(key, id, msgObj, bi, e, text) {
+    if (!key || key !== chatKey()) return;
+    const msg = ctx().chat?.[id];
+    if (!msg || msg !== msgObj || msg.is_system) return;
+    const mark = msg.extra?.[MODULE];
+    if (!mark || typeof mark !== 'object') return;
+    const re = { ...(myReacts(msg) || {}) };
+    if (re[bi]?.e === e) delete re[bi];
+    else re[bi] = { e, k: text.slice(0, REACT_KEEP) };
+    if (Object.keys(re).length) mark.re = re; else delete mark.re;
+    // A reply keeps it per swipe (SillyTavern copies extra into the swipe when you swipe away; this keeps both in step).
+    const info = !msg.is_user && Array.isArray(msg.swipe_info) ? msg.swipe_info[Number(msg.swipe_id) || 0] : null;
+    if (info && typeof info === 'object') {
+        if (!info.extra || typeof info.extra !== 'object') info.extra = {};
+        info.extra[MODULE] = structuredClone(mark);
+    }
+    const el = document.querySelector(`#chat .mes[mesid="${id}"]`);
+    if (el) paintReactsFor(el, msg);
+    saveRoom(key);
+}
+// ---------- saving the chat right away (②: room checked, then SillyTavern's own saveChat in the same step) ----------
+// Never saveMetadata / getContext().saveChat (they save "the chat open a moment later"). Group chats and pages
+// where script.js cannot be reached are not saved here: the change rides along with SillyTavern's next save.
+const ST_SCRIPT = new URL('../../../../script.js', import.meta.url).href;
+let stScriptLoad = null;
+function stScript() {
+    if (!stScriptLoad) {
+        stScriptLoad = (async () => {
+            const tag = [...document.querySelectorAll('script[type="module"][src]')].some(el => el.src === ST_SCRIPT);
+            if (!tag) return null; // a different address would run SillyTavern a second time
+            const m = await import(ST_SCRIPT);
+            return typeof m.saveChat === 'function' && typeof m.isChatSaving === 'boolean' ? m : null;
+        })().catch((e) => { console.warn('[Double Text] save unavailable', e); return null; });
+    }
+    return stScriptLoad;
+}
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+let roomSave = Promise.resolve();
+let roomSaveWaiting = false;
+function saveRoom(key) {
+    if (roomSaveWaiting) return; // one waiting save is enough: it takes the page as it is then
+    roomSaveWaiting = true;
+    roomSave = roomSave.then(async () => {
+        roomSaveWaiting = false;
+        const m = await stScript();
+        if (!m) return;
+        for (let i = 0; i < 30 && m.isChatSaving; i++) await sleep(100);
+        // Still saving, or a reply is being written: SillyTavern saves when it is done, with this in it.
+        if (m.isChatSaving || isGenerating()) return;
+        if (!roomMeta(key)) return; // another chat now, an empty or half-open chat, or a group
+        await m.saveChat();
+    }).catch(e => console.error('[Double Text] save', e));
+}
+
 function decorate(mesEl, force = false) {
     try {
         const id = Number(mesEl.getAttribute('mesid'));
@@ -1419,6 +1669,7 @@ function decorate(mesEl, force = false) {
         if (!msg || !text || msg.is_system || shouldSkip(mesEl)) return;
         if (noReplyKind(msg) || !mesEl.classList.contains('dt-sms')) { unwrap(text); return; }
         setAvatarName(mesEl, msg);
+        if (!msg.is_user && msg.extra?.[MODULE] && REACT_RE.test(String(msg.mes || ''))) tagReactMarks(text);
         // In a texting part every message is split; an unmarked reply there is still being written.
         const split = true;
         const actions = msg.is_user || (split && settings().style === 'action');
@@ -1426,7 +1677,7 @@ function decorate(mesEl, force = false) {
         const firstTag = !msg.is_user && msgFirst(msg) && settings().firstTag;
         const sig = `${split ? 's' : 'w'}${actions ? 'a' : 'n'}${msg.is_user ? 'u' : 'c'}${firstTag ? 'f' : ''}|${time}`;
         const existing = text.querySelector(':scope > .dt-wrap');
-        if (existing && !force && existing.dataset.sig === sig) { applyReveal(mesEl); return; }
+        if (existing && !force && existing.dataset.sig === sig) { paintReactsFor(mesEl, msg); applyReveal(mesEl); return; }
         if (existing) unwrap(text);
 
         const nodes = [...text.childNodes];
@@ -1447,6 +1698,7 @@ function decorate(mesEl, force = false) {
 
         const wrap = h('div', { class: 'dt-wrap', 'data-sig': sig });
         const rows = [];
+        let bubbleN = 0; // bubbles only (not actions, info or panels): my reactions are kept by this number
         const items = []; // rows and hidden leftovers, in their original order (unwrap puts them back the same way)
         let infoBody = null;
         for (const g of groups) {
@@ -1480,6 +1732,10 @@ function decorate(mesEl, force = false) {
             const bubble = h('div', { class: action ? 'dt-action' : 'dt-bubble' });
             for (const n of g) bubble.append(n);
             const row = h('div', { class: `dt-row${action ? ' dt-row-action' : ''}` }, bubble);
+            if (!action) {
+                bubble.dataset.bi = String(bubbleN++);
+                row.append(svgEl('button', 'dt-react-btn', SVG_SMILE, { type: 'button', 'aria-label': t('reactAdd'), title: t('reactAdd') }));
+            }
             rows.push(row); items.push(row);
         }
         const lastBubbleRow = [...rows].reverse().find(r => !r.classList.contains('dt-row-action') && !r.classList.contains('dt-row-info') && !r.classList.contains('dt-row-panel'));
@@ -1494,6 +1750,7 @@ function decorate(mesEl, force = false) {
         if (firstTag && firstBubbleRow) { firstBubbleRow.classList.add('dt-row-first'); firstBubbleRow.dataset.tag = t('firstTag'); }
         wrap.append(...items);
         text.append(wrap);
+        paintReactsFor(mesEl, msg);
         applyReveal(mesEl);
     } catch (e) {
         console.error('[Double Text] decorate', e);
@@ -1507,6 +1764,7 @@ function unwrap(text) {
     for (const child of [...wrap.childNodes]) {
         if (child.nodeType === 1 && child.classList.contains('dt-row')) {
             const b = child.querySelector(':scope > .dt-bubble, :scope > .dt-action, :scope > .dt-panel, :scope > .dt-info > .dt-info-body');
+            b?.querySelectorAll(':scope > .dt-reacts').forEach(x => x.remove());
             if (b) while (b.firstChild) text.insertBefore(b.firstChild, wrap);
         } else if (!(child.nodeType === 1 && child.classList.contains('dt-typing-row'))) {
             text.insertBefore(child, wrap);
@@ -1793,6 +2051,13 @@ function onChatClick(e) {
     if (state.reveal) finishReveal();
     const target = /** @type {HTMLElement} */ (e.target);
     if (!target.closest?.('.mes.dt-sms')) return;
+    // Reactions: the small button beside a bubble, or a reaction already there, opens the row of reactions.
+    const reactAt = target.closest?.('.dt-react-btn, .dt-reacts');
+    if (reactAt) {
+        const b = reactAt.classList.contains('dt-reacts') ? reactAt.closest('.dt-bubble') : reactAt.closest('.dt-row')?.querySelector(':scope > .dt-bubble[data-bi]');
+        if (b) openPicker(b);
+        return;
+    }
     const mark = target.closest?.('.dt-info-mark');
     if (mark) {
         const w = mark.closest('.dt-wrap');
@@ -1815,9 +2080,26 @@ function onChatClick(e) {
     if (String(window.getSelection?.() || '').length) return;
     const mes = row.closest('.mes');
     if (!mes) return;
+    // Phone: a quick second tap on the same bubble puts ❤️ on it (and undoes the first tap's buttons).
+    const bubble = row.querySelector(':scope > .dt-bubble[data-bi]');
+    const touch = Date.now() - state.lastTouch < 800;
+    const now = Date.now();
+    if (touch && bubble && state.lastTap?.bubble === bubble && now - state.lastTap.at < 350) {
+        state.lastTap = null;
+        mes.classList.toggle('dt-tools-open', state.lastTapWasOpen);
+        const id = Number(mes.getAttribute('mesid'));
+        const msg = ctx().chat?.[id];
+        if (msg && !shouldSkip(mes)) setReact(chatKey(), id, msg, bubble.dataset.bi, REACTS[0], bubbleText(bubble));
+        return;
+    }
+    state.lastTap = touch && bubble ? { bubble, at: now } : null;
+    state.lastTapWasOpen = mes.classList.contains('dt-tools-open');
     const open = !mes.classList.contains('dt-tools-open');
     document.querySelectorAll('#chat .mes.dt-tools-open').forEach(el => el.classList.remove('dt-tools-open'));
+    document.querySelectorAll('#chat .dt-row.dt-react-here').forEach(el => el.classList.remove('dt-react-here'));
     mes.classList.toggle('dt-tools-open', open);
+    // The reaction button shows beside the bubble that was tapped.
+    if (open) row.classList.add('dt-react-here');
 }
 function queueScan() {
     if (state.scanQueued || !state.ready) return;
@@ -2466,7 +2748,7 @@ function setSetting(key, val) {
     s[key] = val;
     save();
     if (key === 'style') { applyPrompt(); scanChat(true); }
-    if (key === 'replyLen') applyPrompt();
+    if (key === 'replyLen' || key === 'reactChar') applyPrompt();
     if (key === 'askNoInfo' || key === 'textAlert') applyPrompt();
     if (['scheme', 'showMyAvatar', 'plainBg', 'hideThinking', 'swipeShow', 'avatarSpot', 'tail', 'infoView'].includes(key)) { applyLook(); scanChat(true); }
     if (key === 'clock' || key === 'panels' || key === 'firstTag' || key === 'firstAvatar' || key === 'gapLine') scanChat(true);
@@ -2613,6 +2895,8 @@ function buildModalBody() {
     const firstLate = line(t('firstLateName'), t('firstLateNote'), seg('firstLate', [['ask', t('firstLateAsk')], ['wait', t('firstLateWait')]]));
     const gapLine = line(t('gapName'), t('gapNote'), seg('gapLine', [[0, t('off')], [30, t('minUnit', { n: 30 })], [60, t('hourUnit', { n: 1 })], [180, t('hourUnit', { n: 3 })]]));
     if (s.clock === 'story' && !rtHere()) gapLine.classList.add('dt-dim');
+    const reactLine = line(t('reactCharName'), t('reactCharNote'), seg('reactChar', [['off', t('off')], ['some', t('reactSome')], ['often', t('reactOften')]]));
+    if (state.on && state.mode !== 'text') reactLine.classList.add('dt-dim');
     if (!s.firstText) [firstWait, firstCount, firstPace, firstTopic, firstLate, firstAv, firstTagLine].forEach(el => el.classList.add('dt-dim'));
     else if (s.firstMax < 2) firstPace.classList.add('dt-dim');
 
@@ -2624,6 +2908,7 @@ function buildModalBody() {
         group('talk', t('groupTalk'), true,
             line(t('styleName'), null, seg('style', [['talk', t('styleTalk')], ['action', t('styleActionShort')]])),
             line(t('lenName'), cp.len ? charNote(t('charLenNote', { name: who, len: lenLabel(cp.len) })) : null, seg('replyLen', [['short', t('lenShortShort')], ['moment', t('lenMomentShort')], ['preset', t('lenPresetShort')]])),
+            reactLine,
             section(t('timingName'), null, seg('replyMode', [['auto', t('timingAuto')], ['manual', t('timingManual')]]), waitRow),
             line(t('clockName'), null, seg('clock', [['real', t('clockReal')], ['story', t('clockStoryShort')]])),
             gapLine,
@@ -2877,6 +3162,8 @@ function buildPanel() {
         h('small', { class: 'dt-pdesc', text: t('styleDesc') }),
         row(t('lenName'), select('replyLen', [['short', t('lenShort')], ['moment', t('lenMoment')], ['preset', t('lenPreset')]])),
         h('small', { class: 'dt-pdesc', text: t('lenDesc') }),
+        row(t('reactCharName'), select('reactChar', [['off', t('off')], ['some', t('reactSome')], ['often', t('reactOften')]])),
+        h('small', { class: 'dt-pdesc', text: t('reactDesc') }),
         row(t('timingName'), select('replyMode', [['auto', t('timingAuto')], ['manual', t('timingManual')]])),
         row(`${t('waitName')} (${t('secUnit', { n: '' }).trim() || 's'})`, wait),
         h('small', { class: 'dt-pdesc', text: t('waitDesc') }),
@@ -2951,6 +3238,8 @@ function renderAll() {
 
 // ---------- chat changes ----------
 async function onChatChanged() {
+    closePicker();
+    state.lastTap = null;
     clearTimer();
     clearFirst();
     // A text-first reply still being made belongs to the chat that was open: stop it.
@@ -3027,6 +3316,7 @@ async function init() {
     if (chatEl) {
         new MutationObserver(() => { queueScan(); queuePaint(); }).observe(chatEl, { childList: true, subtree: true });
         chatEl.addEventListener('click', onChatClick);
+        chatEl.addEventListener('touchstart', () => { state.lastTouch = Date.now(); }, { passive: true });
         chatEl.addEventListener('scroll', queueStick, { passive: true });
     }
     textarea()?.addEventListener('keydown', onKeyDown, true);

@@ -22,6 +22,7 @@ Messenger-style chat for SillyTavern. In the middle of your story, text the char
 - **This character**: in a 1:1 chat, a character can have its own tempo (fast / normal / slow: bubble pace, and half or twice the text-first wait) and reply length. Saved in the character card's extension data, so it follows a rename, copies with a duplicate and goes with an exported card.
 - **Text-first (off by default, 📱 only)**: if you send nothing for a while after their reply (1–180 minutes, default 5), the character texts you first. By default once until you reply; you can allow up to 3 in a row, with each later wait longer, the same, or shorter (the AI is told). If they had left you on read, they know it. A small **Text-first** button in the bar above the input turns it on or off and shows the minutes left. Works only while the page is open. **What it is about**: carry on, something new from their own day, or a mix (default). **Opened later**: if the quiet time already passed while the chat was closed, a **"They texted you · Get it"** note shows instead and the text is made only when you tap it (only then is the AI told how much real time passed).
 - **Time gap line**: a thin "3 hours later" line where a message came after a long gap (default 1 hour or more; off / 30 min / 1 h / 3 h). On screen only, with Date & time: Real time.
+- **Emoji reactions (📱 only)**: tap a bubble, then the small 🙂 button beside it (on a computer it shows when you point at a bubble), and pick ❤️ 😂 😮 😢 😡 👍. On a phone, a quick double tap adds ❤️. Your reactions on the replies right before your new messages are told to the AI with the next reply. The character can react to your last text too (off / sometimes / often).
 - **Real-time chats (📱 only)**: set **This chat's time** to Real time and, with every reply, the AI is told the weekday and time now (never the year), and how long it was since the message before when that is 30 minutes or more. The story then moves with the real clock. Each chat remembers it.
 
 Bubbles are display only. The saved chat text is never changed, so turning the extension off or removing it leaves your chat as it was.
@@ -68,6 +69,7 @@ https://github.com/Near7707/Double-Text
 | Ask the AI to skip info blocks | Off by default. Adds one line to the AI instruction. |
 | 📱 Text-first | Off by default (also on the bar button while texting). Quiet for: 3 / 5 / 10 / 30 minutes or type any number from 1 to 180. Up to: 1 / 2 / 3 times in a row (default 1). Next ones: calmer (wait doubles) / same / pushier (wait halves, at least 1 minute). Text-first avatar: show (starts with avatar and name, default) / hide (joins the bubbles above; the message before keeps its time). "Texted first" label above that reply: off by default. What it is about: carry on / something new / mix (default). Opened later: ask with a note (default) / wait again. |
 | Time gap line | Off / 30 min / 1 h (default) / 3 h. On screen only; shown with Date & time: Real time. |
+| Their reactions | 📱 only. Off / Sometimes (default) / Often: how often the character puts an emoji on your last text. |
 | When turned on, switch to (optional) | No change (default) / Preset / Connection profile |
 | AI instruction | A short instruction added near the end of the prompt while short chat or texting is on. You can edit it. |
 | Language | Auto (follows SillyTavern) / English / 한국어 |
@@ -100,7 +102,9 @@ https://github.com/Near7707/Double-Text
 - Theme decorations attached to the message row itself are hidden inside the message box. Anything another extension draws on the row in the same way may be hidden there too.
 - Messages sent while texting are marked in the message's extra data (the text is not changed), so they stay in the box later. Chats from before 0.1.16 only marked replies, so your messages right before a marked reply go into the box with it.
 - Your own message is marked when you send it and saved with the chat's next save (usually when the reply arrives).
-- A chat's mode is saved the same way: with SillyTavern's next save of that chat (when you send a message or a reply arrives). If you switch the mode and then reload or leave without sending anything, the chat keeps its earlier mode. Double Text never writes the chat file itself.
+- A chat's mode is saved the same way: with SillyTavern's next save of that chat (when you send a message or a reply arrives). If you switch the mode and then reload or leave without sending anything, the chat keeps its earlier mode.
+- Your emoji reactions are kept in the message's extra data (per swipe for replies) and the chat is saved right away, using SillyTavern's own save, only after checking it is still the same, fully opened chat. While a reply is being written, or in a group chat, they are saved with SillyTavern's next save instead. If SillyTavern saves at the very same moment, a message sent in that instant may be saved a moment later than usual.
+- The character's reaction is a `[react: …]` mark at the start of its reply. It is hidden in the messenger view but stays in the saved text, so it shows in other views and the AI sees it in the history. If you edit a bubble you reacted to so its text changes, that reaction is no longer shown. Messages from chats before 0.1.16 that have no texting mark cannot get reactions.
 - 0.1.16 removed the *Situation* setting; 0.1.20 brought the old "keep the scene" way back as 💬 Short chat. Short-chat messages from before 0.1.16 had no mode mark, so they show as texting boxes.
 - Right after you turn short chat or texting off, recent history is short chat lines, so the next one or two RP replies may come out shorter than usual.
 - Messages waiting during a reply are remembered by the chat's name. If you rename the chat before they are sent, they are not put back in the input box.
@@ -135,6 +139,7 @@ See [LICENSE](LICENSE).
 - **이 캐릭터**: 1:1 채팅에서 캐릭터마다 템포(빠름·보통·느림: 말풍선 간격, 선톡 대기 절반·두 배)와 답 길이를 따로 정할 수 있어요. 캐릭터 카드의 확장 칸에 저장돼서 이름을 바꿔도 따라가고, 복제하면 같이 복사되고, 카드를 내보내면 같이 나가요.
 - **선톡 받기(기본 꺼짐, 📱만)**: 상대 답 뒤로 한동안 내가 아무것도 안 보내면(1~180분, 기본 5분) 캐릭터가 먼저 문자해요. 기본은 내가 답할 때까지 한 번만이고, 최대 3번까지 늘릴 수 있어요. 두 번째부터는 기다리는 시간을 늘리거나·그대로·줄일 수 있고 AI도 그걸 알아요. 읽씹했던 뒤라면 그 맥락도 이어 가요. 입력칸 위 막대의 **선톡** 버튼으로 바로 켜고 끄고, 남은 분도 볼 수 있어요. 화면이 열려 있을 때만 돼요. **선톡 내용**은 이어서 / 새 이야기(캐릭터의 하루에서) / 섞어서(기본) 중에 골라요. **늦게 열었을 때**: 방을 닫아 둔 사이 조용한 시간이 이미 지났으면 **"문자가 와 있어요 · 받기"** 알약이 뜨고, 받기를 누를 때만 만들어요(이때만 실제로 얼마나 지났는지 AI에게 알려요).
 - **시간 줄**: 오래 비었다가 메시지가 오간 곳에 "3시간 뒤" 같은 얇은 줄이 생겨요(기본 1시간 이상, 끔·30분·1시간·3시간). 화면에만 보이고, 날짜·시간이 "실제 시간"일 때만 나와요.
+- **이모지 반응(📱만)**: 말풍선을 누른 뒤 옆에 뜨는 작은 🙂 버튼(PC는 말풍선에 마우스를 올리면 보여요)으로 ❤️ 😂 😮 😢 😡 👍 중에 골라요. 폰에서는 두 번 톡 하면 바로 ❤️. 내 새 메시지 바로 앞 답에 단 반응은 다음 답 때 AI에게 알려 줘요. 캐릭터도 내 마지막 말풍선에 반응을 달 수 있어요(끔 / 가끔 / 자주).
 - **실시간 방(📱만)**: ⚙의 **이 방 시간**을 실시간으로 두면, 답할 때마다 AI에게 지금 요일·시각(연도는 빼고)과, 앞 메시지에서 30분 넘게 지났으면 흐른 시간을 알려요. 이야기가 실제 시계에 맞춰 흘러가요. 방마다 기억해요.
 
 말풍선은 화면에서만 나눠요. 저장된 채팅 글은 고치지 않아서, 확장을 끄거나 지워도 채팅은 그대로예요.
@@ -175,6 +180,8 @@ https://github.com/Near7707/Double-Text
 - 빠른 설정의 "조용한 시간"은 3·5·10·30분 버튼을 누르거나 옆 칸에 1~180 사이 숫자를 직접 넣어요. "최대 횟수"는 1·2·3번(기본 1번), "다음 선톡"은 느긋하게(두 배씩 길게)·그대로·조급하게(반씩 짧게, 최소 1분)예요. "선톡 프사·이름"은 보이기(기본, 프사·이름부터 새로)·숨기기(위 말풍선에 이어 붙임, 앞 메시지 시간은 남음)예요. "선톡" 표시를 켜면 선톡 말풍선 위에 작은 글자가 붙어요(기본 꺼짐).
 - "늦게 열었을 때: 알약으로 묻기"면, 방을 닫아 뒀거나 폰이 잠든 사이 선톡 시간이 된 경우 알약의 **받기**를 눌러야 와요. 글을 치면 알약이 사라지고 처음부터 다시 세요. ✕를 누르면 내가 보낼 때까지 선톡이 쉬어요. 받기를 누르면 AI가 몇 시간 지난 걸 알아서 캐릭터 반응과 인포블럭 시간도 그만큼 흘러가요. 장면을 그대로 이어 가고 싶으면 알약을 무시하고 보내면 돼요.
 - 시간 줄은 실제 보낸 시각으로만 계산하고 AI에게는 알리지 않아요. 그래서 나중에 돌아와 이어 써도 이야기 속 시간이 갑자기 넘어가지 않아요.
+- 내 이모지 반응은 메시지의 확장 데이터에 저장되고(답은 스와이프마다 따로), 같은 방이 다 열려 있는지 확인한 뒤 실리태번 저장 기능으로 바로 저장돼요. 답을 쓰는 중이거나 그룹 채팅이면 실리태번이 다음에 저장할 때 같이 저장돼요. 실리태번이 똑같은 순간에 저장하면, 그 순간 보낸 메시지가 평소보다 조금 늦게 저장될 수 있어요.
+- 캐릭터 반응은 답 맨 앞의 `[react: …]` 표시예요. 메신저 화면에선 숨기지만 저장된 글에는 남아서, 다른 화면에선 보이고 AI도 기록에서 봐요. 반응을 단 말풍선을 고쳐서 글이 바뀌면 그 반응은 안 보여요. 0.1.16 전 채팅에서 문자 표시가 없는 메시지에는 반응을 달 수 없어요.
 - 실시간 방은 답마다 AI에게 실제 시각을 알려서, 켜는 순간 이야기 속 시간(인포블럭 시간도)이 한 번 크게 넘어갈 수 있고, 몇 시간 뒤 돌아오면 그만큼 흘러가요. 요일·시각은 요청마다 AI 서비스로 가요(실시간으로 둔 방만). 기기의 시계와 시간대를 써요. 실시간 방에서는 날짜·시간이 "인포블럭에서"여도 시간 줄이 보여요.
 - 메시지를 붙잡아 두는 동안에도 실리태번은 "생성 시작" 알림을 보내요. 그 알림에 반응하는 다른 확장은 답 없는 시작을 받을 수 있어요.
 - 메시지 줄 자체에 붙은 테마 장식은 메시지 상자 안에서 숨겨요. 다른 확장이 같은 방식으로 메시지 줄에 그린 것도 상자 안에서는 같이 숨겨질 수 있어요.

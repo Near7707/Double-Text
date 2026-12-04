@@ -1763,3 +1763,97 @@ body.dt-light #dt_bar .dt-alert-go { color: #3f679e; }
 #dt_modal button.dt-segbtn.dt-dflt.dt-on { background: #4a4f59 !important; }
 #dt_modal button.dt-segbtn:disabled { opacity: 0.5; cursor: default; }
 #dt_modal .dt-cnote { color: #b9adf0; }
+
+/* ---------- emoji reactions (0.1.40) ---------- */
+/* the character's [react: …] mark stays in the saved reply; hidden only in the messenger view */
+#chat .mes.dt-sms .dt-react-tag {
+    display: none !important;
+}
+.dt-react-btn {
+    display: none;
+    flex: 0 0 auto;
+    align-self: center;
+    align-items: center;
+    justify-content: center;
+    width: 1.75em;
+    height: 1.75em;
+    padding: 0;
+    margin: 0;
+    border-radius: 50%;
+    border: 1px solid var(--dt-ai-border);
+    background: var(--dt-bar-bg);
+    color: var(--dt-dim);
+    font-size: 0.85em;
+    cursor: pointer;
+}
+.mes[is_user="true"] .dt-row > .dt-time { order: 1; }
+.mes[is_user="true"] .dt-row > .dt-react-btn { order: 2; }
+/* phone: beside the bubble that was tapped; computer: beside the bubble under the pointer */
+#chat .mes.dt-sms.dt-tools-open .dt-row.dt-react-here > .dt-react-btn {
+    display: inline-flex;
+}
+@media (hover: hover) {
+    #chat .mes.dt-sms:not(:has(.edit_textarea)) .dt-row:hover > .dt-react-btn {
+        display: inline-flex;
+    }
+}
+#chat .mes.dt-sms .dt-bubble.dt-has-react {
+    position: relative;
+    margin-bottom: 0.8em;
+}
+#chat .mes.dt-sms .dt-reacts {
+    position: absolute;
+    bottom: -0.95em;
+    right: 6px;
+    display: flex;
+    gap: 2px;
+    line-height: 1;
+    cursor: pointer;
+    user-select: none;
+}
+#chat .mes.dt-sms[is_user="true"] .dt-reacts {
+    right: auto;
+    left: 6px;
+}
+#chat .mes.dt-sms .dt-react {
+    font-size: 0.78em;
+    padding: 0.15em 0.38em;
+    border-radius: 999px;
+    border: 2px solid var(--dt-bg);
+    background: var(--dt-ai-bg);
+    color: var(--dt-fg);
+    font-style: normal;
+}
+#chat .mes.dt-sms .dt-react-mine {
+    background: var(--dt-user-bg);
+}
+#chat .mes.dt-sms .dt-bubble.dt-react-target {
+    outline: 1.5px solid var(--dt-accent-text);
+    outline-offset: 1px;
+}
+.dt-react-pick {
+    position: fixed;
+    z-index: 10050;
+    display: flex;
+    gap: 2px;
+    padding: 4px 6px;
+    border-radius: 999px;
+    background: var(--dt-bar-bg);
+    border: 1px solid var(--dt-bar-line);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+.dt-react-pick button {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+}
+.dt-react-pick button.dt-on {
+    background: var(--dt-user-bg);
+}
