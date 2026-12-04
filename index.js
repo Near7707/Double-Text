@@ -3,7 +3,7 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.42';
+const VERSION = '0.1.43';
 const GROUPS_KEY = 'double_text_groups_v1';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
@@ -75,7 +75,7 @@ const NO_INFO_LINE = '[Do not add status blocks, info panels, or any other extra
 // the character's come from a [react: …] mark in its reply's own text and are never saved separately.
 const REACTS = ['❤️', '😂', '😮', '😢', '😡', '👍'];
 // Only one mark at the very start of a reply counts (the same words quoted later in the text are just text).
-const REACT_START_RE = /^[\s*_~>`]*(?:<[^>]+>\s*)*[\s*_~]*\[\s*react\s*:\s*([^\]\n]{1,16}?)\s*\]/i;
+const REACT_START_RE = /^[\s*_~>]*(?:<(?!\/?(?:pre|code)\b)[^>]+>\s*)*[\s*_~]*\[\s*react\s*:\s*([^\]\n]{1,16}?)\s*\]/i; // not inside code
 const REACT_TEXT_RE = /^\s*\[\s*react\s*:\s*([^\]\n]{1,16}?)\s*\]/i;
 const REACT_EMOJI_RE = /^[^\p{L}\p{N}\s]{1,12}$/u;
 const REACT_KEEP = 40; // characters of the bubble (as shown) kept with my reaction, to tell the AI which one
