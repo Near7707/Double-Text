@@ -3,7 +3,7 @@
 import { STRINGS } from './i18n.js';
 
 const MODULE = 'double_text';
-const VERSION = '0.1.41';
+const VERSION = '0.1.42';
 const GROUPS_KEY = 'double_text_groups_v1';
 const PROMPT_KEY = 'double_text_instruction';
 const PENDING_KEY = 'double_text_pending_v1';
@@ -74,8 +74,9 @@ const NO_INFO_LINE = '[Do not add status blocks, info panels, or any other extra
 // Emoji reactions (0.1.40). Mine are kept on the message (extra.double_text.re, per swipe for replies);
 // the character's come from a [react: …] mark in its reply's own text and are never saved separately.
 const REACTS = ['❤️', '😂', '😮', '😢', '😡', '👍'];
-const REACT_RE = /\[\s*react\s*:\s*([^\]\n]{1,16}?)\s*\]/i;
-const REACT_RE_G = /\[\s*react\s*:\s*[^\]\n]{1,16}?\s*\]/gi;
+// Only one mark at the very start of a reply counts (the same words quoted later in the text are just text).
+const REACT_START_RE = /^[\s*_~>`]*(?:<[^>]+>\s*)*[\s*_~]*\[\s*react\s*:\s*([^\]\n]{1,16}?)\s*\]/i;
+const REACT_TEXT_RE = /^\s*\[\s*react\s*:\s*([^\]\n]{1,16}?)\s*\]/i;
 const REACT_EMOJI_RE = /^[^\p{L}\p{N}\s]{1,12}$/u;
 const REACT_KEEP = 40; // characters of the bubble (as shown) kept with my reaction, to tell the AI which one
 const REACT_LINES = {
@@ -168,6 +169,7 @@ const state = {
     firstLateGone: '', // the spot (firstHoldKey) where typing put the note away: wait as usual there
     crossed: new WeakSet(), // my messages sent from the line-up after a reply (page memory only)
     crossN: 0, // how many of them open the messages this reply answers
+    reactAsk: false, // this generation is a reply (not quiet or another extension's), so the character may react
     reacted: '', // my reactions on the replies this reply answers, told to the AI (set per generation)
     picker: null, // {box, bubble, close} while the reaction row is open
     lastTap: null, // {bubble, at}: a touch tap on a bubble, for a double tap
@@ -412,7 +414,7 @@ function applyPrompt() {
     if (text && state.crossN > 0) text += `\n${CROSSED_LINE.replace('{n}', String(state.crossN))}`;
     if (text && state.mode === 'text' && state.reacted) text += `\n${REACTED_LINE.replace('{list}', state.reacted)}`;
     // The character reacts to my newest message: not in a text it sends first (there is no new message of mine).
-    if (text && state.mode === 'text' && !state.firstGen && REACT_LINES[s.reactChar]) text += `\n${REACT_LINES[s.reactChar]}`;
+    if (text && state.mode === 'text' && state.reactAsk && !state.firstGen && REACT_LINES[s.reactChar]) text += `\n${REACT_LINES[s.reactChar]}`;
     if (text && realtimeOn()) {
         text += `\n${REALTIME_LINE.replace('{now}', nowText())}`;
         // Text-first lines already say how long it has been; other replies get the gap before the newest message.
@@ -1057,7 +1059,7 @@ function onGenerationStarted(type, _opts, dryRun) {
     const rt = realtimeOn();
     if (rt) state.rtGap = realtimeGap(type);
     const reacted = reply && isTexting() ? reactedText(type) : '';
-    if (rt || hint !== state.shortHint || cross !== state.crossN || skipOff || reacted !== state.reacted) { state.shortHint = hint; state.crossN = cross; state.reacted = reacted; applyPrompt(); }
+    if (rt || hint !== state.shortHint || cross !== state.crossN || skipOff || reacted !== state.reacted || reply !== state.reactAsk) { state.shortHint = hint; state.crossN = cross; state.reacted = reacted; state.reactAsk = reply; applyPrompt(); }
     if (type === 'quiet') return;
     state.sentFlag = false;
     if (type !== 'impersonate') {
@@ -1439,30 +1441,27 @@ function paintNoReply() {
 // ---------- emoji reactions (0.1.40) ----------
 // The [react: …] mark stays in the saved reply; on screen it is hidden inside texting parts (CSS).
 function tagReactMarks(text) {
-    for (const b of text.querySelectorAll('p, div, li, em, i, strong, b, span, code')) {
-        if (b.closest('.dt-react-tag, .dt-wrap')) continue;
-        const rest = b.textContent.replace(REACT_RE_G, '').trim();
-        if (!rest && REACT_RE.test(b.textContent) && !b.querySelector('img, video, iframe, button, input')) b.classList.add('dt-react-tag');
-    }
+    // The first text on screen, outside code; another extension's text or a translation view may not start with it.
     const walker = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);
-    const hits = [];
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-        if (REACT_RE.test(n.textContent) && !n.parentElement?.closest('.dt-react-tag')) hits.push(n);
-    }
-    for (const n of hits) {
-        const m = n.textContent.match(REACT_RE);
-        if (!m) continue;
-        const after = n.splitText(m.index);
-        after.splitText(m[0].length);
+        if (n.parentElement?.closest('.dt-react-tag')) return; // already hidden
+        if (n.parentElement?.closest('code, pre')) continue;
+        if (!n.textContent.trim()) continue;
+        const m = n.textContent.match(REACT_TEXT_RE);
+        if (!m || !REACT_EMOJI_RE.test(m[1].trim())) return;
+        const start = n.textContent.indexOf('[');
+        const after = n.splitText(start);
+        after.splitText(m[0].length - start);
         const span = h('span', { class: 'dt-react-tag' });
         after.replaceWith(span);
         span.append(after);
+        return;
     }
 }
 // The character's reaction in a reply's own text (only replies made in texting).
 function charReactOf(msg) {
     if (!msg || msg.is_user || msg.is_system || msgMode(msg) !== 'text') return null;
-    const m = String(msg.mes || '').match(REACT_RE);
+    const m = String(msg.mes || '').match(REACT_START_RE);
     const e = m ? m[1].trim() : '';
     return e && REACT_EMOJI_RE.test(e) ? e : null;
 }
@@ -1516,6 +1515,7 @@ function reactedText(type) {
         const keys = Object.keys(re).map(Number).filter(Number.isFinite).sort((a, b) => b - a);
         for (const k of keys) {
             const r = re[k];
+            if (r?.m && r.m !== textMark(m.mes)) continue; // edited since: no longer shown, not told either
             if (r && typeof r.e === 'string' && r.e) out.unshift(`${r.e} on "${String(r.k || '').slice(0, REACT_KEEP)}${String(r.k || '').length >= REACT_KEEP ? '…' : ''}"`);
         }
     }
@@ -1571,10 +1571,17 @@ function openPicker(bubble) {
     const bi = bubble.dataset.bi;
     const key = chatKey();
     const cur = myReacts(msg)?.[bi]?.e;
+    const swipe = Number(msg.swipe_id) || 0;
+    const mark = textMark(msg.mes);
     const box = h('div', { class: 'dt-react-pick', role: 'dialog', 'aria-label': t('reactAdd') },
         ...REACTS.map(e => h('button', {
             type: 'button', class: e === cur ? 'dt-on' : '', 'aria-label': e, 'aria-pressed': String(e === cur),
-            onclick: () => { closePicker(); setReact(key, id, msg, bi, e, bubbleText(bubble)); },
+            onclick: () => {
+                closePicker();
+                // The same reply as when the row opened (another extension may have swiped or edited it meanwhile).
+                if ((Number(msg.swipe_id) || 0) !== swipe || textMark(msg.mes) !== mark) return;
+                setReact(key, id, msg, bi, e, bubbleText(bubble));
+            },
         }, e)));
     document.body.append(box);
     const r = bubble.getBoundingClientRect();
@@ -1653,11 +1660,14 @@ function stScript() {
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let roomSave = Promise.resolve();
 let roomSaveWaiting = false;
+let roomSaveKey = '';
 function saveRoom(key) {
+    roomSaveKey = key; // the waiting save is for the newest request's chat (an older chat's change rides along later)
     if (roomSaveWaiting) return; // one waiting save is enough: it takes the page as it is then
     roomSaveWaiting = true;
     roomSave = roomSave.then(async () => {
         roomSaveWaiting = false;
+        const key = roomSaveKey;
         const m = await stScript();
         if (!m) return;
         for (let i = 0; i < 30 && m.isChatSaving; i++) await sleep(100);
@@ -1676,7 +1686,7 @@ function decorate(mesEl, force = false) {
         if (!msg || !text || msg.is_system || shouldSkip(mesEl)) return;
         if (noReplyKind(msg) || !mesEl.classList.contains('dt-sms')) { unwrap(text); return; }
         setAvatarName(mesEl, msg);
-        if (!msg.is_user && msg.extra?.[MODULE] && REACT_RE.test(String(msg.mes || ''))) tagReactMarks(text);
+        if (charReactOf(msg)) tagReactMarks(text);
         // In a texting part every message is split; an unmarked reply there is still being written.
         const split = true;
         const actions = msg.is_user || (split && settings().style === 'action');
@@ -3317,7 +3327,7 @@ async function init() {
     on(ev.CHARACTER_DELETED, onCharDeleted);
     on(ev.CHARACTER_RENAMED, onCharRenamed);
     for (const name of [ev.MESSAGE_SWIPED, ev.MESSAGE_UPDATED, ev.MESSAGE_EDITED, ev.MESSAGE_DELETED, ev.MORE_MESSAGES_LOADED]) {
-        on(name, () => { queueScan(); refreshUnread(); renderBar(); syncFirst(); });
+        on(name, () => { closePicker(); queueScan(); refreshUnread(); renderBar(); syncFirst(); });
     }
     const chatEl = document.getElementById('chat');
     if (chatEl) {
